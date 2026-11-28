@@ -1,0 +1,6 @@
+[
+  { "locale": "de", "code": "AUD", "name": "Australischer Dollar", "descr": "Australischer Dollar" },
+  { "locale": "de", "code": "EUR", "name": "Euro", "descr": "Euro" },
+  { "locale": "de", "code": "GBP", "name": "Pfund Sterling", "descr": "Pfund Sterling" },
+  { "locale": "de", "code": "USD", "name": "US-Dollar", "descr": "US-Dollar" }
+]

@@ -1,0 +1,6 @@
+[
+  { "code": "AUD", "name": "Australian Dollar", "descr": "Australian dollar", "symbol": "A$", "minorUnit": 2, "numcode": 36, "exponent": 2, "minor": "Cent" },
+  { "code": "EUR", "name": "Euro", "descr": "Euro", "symbol": "€", "minorUnit": 2, "numcode": 978, "exponent": 2, "minor": "Cent" },
+  { "code": "GBP", "name": "Pound Sterling", "descr": "Pound sterling", "symbol": "£", "minorUnit": 2, "numcode": 826, "exponent": 2, "minor": "Penny" },
+  { "code": "USD", "name": "US Dollar", "descr": "United States dollar", "symbol": "$", "minorUnit": 2, "numcode": 840, "exponent": 2, "minor": "Cent" }
+]
