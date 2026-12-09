@@ -2,6 +2,7 @@ import type { PluginOption, Plugin } from "vite";
 import { loadUI5Config, type UI5PluginOptions } from "./config.js";
 import { createUI5Resolver, UI5_ESM_MODULE_PREFIX } from "./resolver.js";
 import { createUI5Middleware } from "./middleware.js";
+import { mountUI5CustomMiddleware } from "./ui5-middleware-loader.js";
 import path from "node:path";
 import * as babel from "@babel/core";
 
@@ -16,6 +17,8 @@ import * as babel from "@babel/core";
  *   UI5 framework resources (`/resources/*`, `/test-resources/*`) are not proxied
  *   by this plugin — configure a Vite `server.proxy` in your `vite.config.ts`
  *   to forward those to the UI5 CDN of your choice.
+ *   UI5 Tooling `server.customMiddleware` entries are loaded from `ui5.yaml`
+ *   when their extensions return Connect-compatible handlers.
  * - **`vite-plugin-ui5:resolver`** — resolves app-namespace and `sap/*`
  *   imports to their local files or virtual ESM wrappers.
  *
@@ -31,6 +34,7 @@ import * as babel from "@babel/core";
 export function ui5(options: UI5PluginOptions = {}): PluginOption[] {
   // Initial load using cwd — used only to suggest root in config().
   const initial = loadUI5Config(options);
+  const ui5ConfigPath = path.resolve(options.ui5ConfigPath ?? "ui5.yaml");
 
   // Re-resolved in configResolved once Vite's final root is known.
   // If the user set root explicitly, their value wins over the plugin suggestion.
@@ -73,12 +77,18 @@ export function ui5(options: UI5PluginOptions = {}): PluginOption[] {
       }
     },
 
-    configureServer(server) {
+    async configureServer(server) {
       middleware(server);
       // Vite only watches files it resolves as modules. Since the middleware
       // intercepts all files in webappDir before Vite registers them, we add
       // webappDir explicitly so the watcher fires on any change there.
       server.watcher.add(resolved.webappDir);
+      await mountUI5CustomMiddleware({
+        server,
+        configPath: ui5ConfigPath,
+        projectRoot: path.dirname(ui5ConfigPath),
+        sourcePath: resolved.webappDir,
+      });
     },
 
     async transform(code, id) {

@@ -41,34 +41,36 @@
     "format": "oxfmt",
     "dev:ui5": "pnpm --filter ui5-app run dev",
     "dev:ui5:esm": "pnpm --filter ui5-app-esm run dev",
-    "dev:ui5:ts": "pnpm --filter ui5-typescript run dev"
+    "dev:ui5:ts": "pnpm --filter ui5-typescript run dev",
+    "dev:ui5:plugin": "pnpm --filter ui5-custom-plugins run dev"
   },
   "dependencies": {
-    "babel-plugin-transform-modules-ui5": "^7.10.0"
+    "babel-plugin-transform-modules-ui5": "^7.11.1",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "@babel/core": "^8.0.7",
-    "@babel/preset-typescript": "^8.0.7",
+    "@babel/core": "^8.1.5",
+    "@babel/preset-typescript": "^8.1.5",
     "@types/babel__core": "^7.20.5",
-    "@types/node": "^26.6.5",
-    "@ui5/cli": "^4.0.71",
-    "@vitejs/devtools": "^0.7.6",
-    "@vitejs/devtools-oxc": "^0.7.6",
-    "@vitejs/devtools-rolldown": "^0.7.6",
-    "@vitejs/devtools-vite": "^0.7.6",
-    "@vitejs/devtools-vitest": "^0.7.6",
-    "@vitest/coverage-v8": "^5.0.4",
-    "oxfmt": "^0.72.0",
-    "oxlint": "^1.87.0",
-    "oxlint-tsgolint": "^7.0.2004",
+    "@types/node": "^26.6.11",
+    "@ui5/cli": "^4.1.0",
+    "@vitejs/devtools": "^0.9.1",
+    "@vitejs/devtools-oxc": "^0.9.1",
+    "@vitejs/devtools-rolldown": "^0.9.1",
+    "@vitejs/devtools-vite": "^0.9.1",
+    "@vitejs/devtools-vitest": "^0.9.1",
+    "@vitest/coverage-v8": "^5.1.2",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
+    "oxlint-tsgolint": "^7.0.2009",
     "typescript": "^6.0.3",
-    "vite": "^8.3.4",
-    "vitest": "^5.0.4"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "peerDependencies": {
     "@babel/core": "^8",
     "@babel/preset-typescript": "^8",
     "vite": "^8"
   },
-  "packageManager": "pnpm@12.10.1"
+  "packageManager": "pnpm@12.28.0"
 }
