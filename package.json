@@ -45,7 +45,7 @@
     "dev:ui5:plugin": "pnpm --filter ui5-custom-plugins run dev"
   },
   "dependencies": {
-    "babel-plugin-transform-modules-ui5": "~7.10.0",
+    "babel-plugin-transform-modules-ui5": "~7.11.1",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
