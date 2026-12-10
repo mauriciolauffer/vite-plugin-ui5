@@ -6,6 +6,8 @@ import { mountUI5CustomMiddleware } from "./ui5-middleware-loader.js";
 import path from "node:path";
 import * as babel from "@babel/core";
 
+const noopDispose = async (): Promise<void> => {};
+
 /**
  * Vite plugin for developing and building UI5 applications without `@ui5/cli`.
  *
@@ -34,7 +36,9 @@ import * as babel from "@babel/core";
 export function ui5(options: UI5PluginOptions = {}): PluginOption[] {
   // Initial load using cwd — used only to suggest root in config().
   const initial = loadUI5Config(options);
-  const ui5ConfigPath = path.resolve(options.ui5ConfigPath ?? "ui5.yaml");
+  // Re-resolved in configResolved: relative paths are based on the Vite config file directory.
+  let ui5ConfigPath = path.resolve(options.ui5ConfigPath ?? "ui5.yaml");
+  let disposeCustomMiddleware = noopDispose;
 
   // Re-resolved in configResolved once Vite's final root is known.
   // If the user set root explicitly, their value wins over the plugin suggestion.
@@ -60,6 +64,10 @@ export function ui5(options: UI5PluginOptions = {}): PluginOption[] {
     },
 
     configResolved(config) {
+      ui5ConfigPath = path.resolve(
+        config.configFile ? path.dirname(config.configFile) : process.cwd(),
+        options.ui5ConfigPath ?? "ui5.yaml",
+      );
       // If the user set root explicitly it differs from what the plugin suggested.
       // Re-run loadUI5Config with webappPath overridden to the user's root so all
       // derived values (appNamespace, manifest) stay consistent.
@@ -83,12 +91,25 @@ export function ui5(options: UI5PluginOptions = {}): PluginOption[] {
       // intercepts all files in webappDir before Vite registers them, we add
       // webappDir explicitly so the watcher fires on any change there.
       server.watcher.add(resolved.webappDir);
-      await mountUI5CustomMiddleware({
+      server.watcher.add(ui5ConfigPath);
+      server.watcher.on("change", (file) => {
+        if (path.resolve(file) === ui5ConfigPath) {
+          server.config.logger.info("[vite-plugin-ui5] ui5.yaml changed, restarting server");
+          void server.restart();
+        }
+      });
+      disposeCustomMiddleware = await mountUI5CustomMiddleware({
         server,
         configPath: ui5ConfigPath,
         projectRoot: path.dirname(ui5ConfigPath),
         sourcePath: resolved.webappDir,
       });
+    },
+
+    // Called when the dev server closes (including restarts).
+    async closeBundle() {
+      await disposeCustomMiddleware();
+      disposeCustomMiddleware = noopDispose;
     },
 
     async transform(code, id) {

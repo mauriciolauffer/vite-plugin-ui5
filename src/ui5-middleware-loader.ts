@@ -1,4 +1,3 @@
-import { createRequire } from "node:module";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -58,11 +57,13 @@ export async function mountUI5CustomMiddleware({
   configPath: string;
   projectRoot: string;
   sourcePath: string;
-}): Promise<void> {
+}): Promise<() => Promise<void>> {
   const definitions = await readCustomMiddleware(configPath);
-  if (definitions.length === 0) return;
+  if (definitions.length === 0) return async () => {};
 
   const extensions = await discoverMiddlewareExtensions(projectRoot);
+
+  const routers: unknown[] = [];
 
   // Factory initialization can have side effects, so preserve the order from ui5.yaml.
   for (const definition of definitions) {
@@ -76,7 +77,19 @@ export async function mountUI5CustomMiddleware({
       sourcePath,
     });
     server.middlewares.use(definition.mountPath ?? "/", router);
+    routers.push(router);
   }
+
+  return async () => {
+    // Release resources (watchers, handles) held by middleware that expose a cleanup method.
+    await Promise.all(
+      routers.map(async (router) => {
+        const target = router as { close?: unknown; dispose?: unknown };
+        const cleanup = typeof target.close === "function" ? target.close : target.dispose;
+        if (typeof cleanup === "function") await cleanup.call(router);
+      }),
+    );
+  };
 }
 
 async function readCustomMiddleware(configPath: string): Promise<CustomMiddlewareDefinition[]> {
@@ -124,17 +137,25 @@ async function discoverMiddlewareExtensions(
   projectRoot: string,
 ): Promise<ResolvedMiddlewareExtension[]> {
   const packageJsonPath = path.join(projectRoot, "package.json");
-  const packageJson = JSON.parse(await fs.readFile(packageJsonPath, "utf8")) as PackageJson;
+  let packageJson: PackageJson;
+  try {
+    packageJson = JSON.parse(await fs.readFile(packageJsonPath, "utf8")) as PackageJson;
+  } catch (cause) {
+    throw new Error(
+      `[vite-plugin-ui5] Could not read ${packageJsonPath}. It is required to find the UI5 middleware declared in ui5.yaml`,
+      { cause },
+    );
+  }
+
   const dependencies = new Set([
     ...Object.keys(packageJson.dependencies ?? {}),
     ...Object.keys(packageJson.devDependencies ?? {}),
     ...Object.keys(packageJson.optionalDependencies ?? {}),
   ]);
-  const requireFromProject = createRequire(packageJsonPath);
   const extensions = await Promise.all(
     [...dependencies]
       .filter((name) => npmPackageNamePattern.test(name))
-      .map((name) => findMiddlewareExtension(name, requireFromProject)),
+      .map((name) => findMiddlewareExtension(name, projectRoot)),
   );
 
   return extensions.filter(
@@ -144,23 +165,15 @@ async function discoverMiddlewareExtensions(
 
 async function findMiddlewareExtension(
   packageName: string,
-  requireFromProject: NodeRequire,
+  projectRoot: string,
 ): Promise<ResolvedMiddlewareExtension | null> {
-  let entryPath: string;
-  try {
-    entryPath = requireFromProject.resolve(packageName);
-  } catch {
-    return null;
-  }
-
-  const packageRoot = await findPackageRoot(entryPath);
-  if (!packageRoot) return null;
+  const installed = await findInstalledPackage(packageName, projectRoot);
+  // Most dependencies are not UI5 extensions: skip YAML parsing and realpath for them.
+  if (!installed?.descriptorSource?.includes("server-middleware")) return null;
 
   let descriptor: UI5ExtensionDescriptor | null;
   try {
-    descriptor = parse(
-      await fs.readFile(path.join(packageRoot, "ui5.yaml"), "utf8"),
-    ) as UI5ExtensionDescriptor | null;
+    descriptor = parse(installed.descriptorSource) as UI5ExtensionDescriptor | null;
   } catch {
     return null;
   }
@@ -178,9 +191,42 @@ async function findMiddlewareExtension(
 
   return {
     name: descriptor.metadata.name,
-    packageRoot,
+    packageRoot: await fs.realpath(installed.directory),
     middlewareRelativePath: descriptor.middleware.path,
   };
+}
+
+/**
+ * Locates the nearest installation of a package by walking up `node_modules`
+ * directories and reads its `ui5.yaml` in the same step (one read per package).
+ * Unlike `require.resolve`, this works for ESM-only packages and packages whose
+ * `exports` map does not expose `package.json`.
+ */
+async function findInstalledPackage(
+  packageName: string,
+  startDir: string,
+): Promise<{ directory: string; descriptorSource: string | null } | null> {
+  let directory = path.resolve(startDir);
+  for (;;) {
+    const candidate = path.join(directory, "node_modules", packageName);
+    try {
+      // eslint-disable-next-line no-await-in-loop -- Must stop at the nearest installation.
+      const descriptorSource = await fs.readFile(path.join(candidate, "ui5.yaml"), "utf8");
+      return { directory: candidate, descriptorSource };
+    } catch {
+      // No ui5.yaml here; check whether the package is installed at this level.
+    }
+    try {
+      // eslint-disable-next-line no-await-in-loop -- Same as above.
+      await fs.access(path.join(candidate, "package.json"));
+      return { directory: candidate, descriptorSource: null };
+    } catch {
+      // Not installed at this level; keep walking up.
+    }
+    const parent = path.dirname(directory);
+    if (parent === directory) return null;
+    directory = parent;
+  }
 }
 
 function resolveMiddlewareExtension(
@@ -271,22 +317,6 @@ async function createMiddlewareRouter({
   }
 
   return router as Connect.HandleFunction;
-}
-
-async function findPackageRoot(entryPath: string): Promise<string | null> {
-  const directory = path.dirname(entryPath);
-  if (path.dirname(directory) === directory) return null;
-
-  try {
-    const packageJson = JSON.parse(
-      await fs.readFile(path.join(directory, "package.json"), "utf8"),
-    ) as { name?: string };
-    if (packageJson.name) return directory;
-  } catch {
-    // Keep walking up the resolved entry path to find its owning package.
-  }
-
-  return findPackageRoot(directory);
 }
 
 function isPathInside(parent: string, candidate: string): boolean {

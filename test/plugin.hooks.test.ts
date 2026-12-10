@@ -52,15 +52,77 @@ describe("plugin — configResolved() hook", () => {
 });
 
 describe("plugin — configureServer() hook", () => {
-  it("registers middleware and watches webappDir", () => {
+  it("registers middleware and watches webappDir", async () => {
     const plugin = mainPlugin({
       webappPath: webappDir,
     });
     const add = vi.fn();
     const use = vi.fn();
-    (plugin as any).configureServer({ middlewares: { use }, watcher: { add } });
+    const on = vi.fn();
+    await (plugin as any).configureServer({
+      middlewares: { use },
+      watcher: { add, on },
+      config: { logger: { info: vi.fn() } },
+    });
     expect(use).toHaveBeenCalled();
     expect(add).toHaveBeenCalledWith(webappDir);
+    expect(on).toHaveBeenCalledWith("change", expect.any(Function));
+  });
+});
+
+describe("plugin — configureServer() restart handling", () => {
+  async function start() {
+    const plugin = mainPlugin({ webappPath: webappDir });
+    const on = vi.fn();
+    const restart = vi.fn();
+    const info = vi.fn();
+    await (plugin as any).configureServer({
+      middlewares: { use: vi.fn() },
+      watcher: { add: vi.fn(), on },
+      config: { logger: { info } },
+      restart,
+    });
+    return { handler: on.mock.calls[0][1] as (file: string) => void, restart, info };
+  }
+
+  it("restarts the server when ui5.yaml changes", async () => {
+    const { handler, restart, info } = await start();
+    handler(path.resolve("ui5.yaml"));
+    expect(restart).toHaveBeenCalledOnce();
+    expect(info).toHaveBeenCalledWith(expect.stringContaining("ui5.yaml changed"));
+  });
+
+  it("ignores changes to other files", async () => {
+    const { handler, restart } = await start();
+    handler(path.join(webappDir, "Component.js"));
+    expect(restart).not.toHaveBeenCalled();
+  });
+});
+
+describe("plugin — configResolved() with a config file", () => {
+  it("resolves ui5.yaml relative to the Vite config directory", async () => {
+    const plugin = mainPlugin({ webappPath: webappDir, ui5ConfigPath: "custom.yaml" });
+    (plugin as any).configResolved({
+      root: webappDir,
+      configFile: path.join(fixtureDir, "vite.config.ts"),
+    });
+    const on = vi.fn();
+    const restart = vi.fn();
+    await (plugin as any).configureServer({
+      middlewares: { use: vi.fn() },
+      watcher: { add: vi.fn(), on },
+      config: { logger: { info: vi.fn() } },
+      restart,
+    });
+    on.mock.calls[0][1](path.join(fixtureDir, "custom.yaml"));
+    expect(restart).toHaveBeenCalledOnce();
+  });
+});
+
+describe("plugin — closeBundle() hook", () => {
+  it("disposes custom middleware without throwing", async () => {
+    const plugin = mainPlugin({ webappPath: webappDir });
+    await expect((plugin as any).closeBundle()).resolves.toBeUndefined();
   });
 });
 

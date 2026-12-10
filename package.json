@@ -45,7 +45,7 @@
     "dev:ui5:plugin": "pnpm --filter ui5-custom-plugins run dev"
   },
   "dependencies": {
-    "babel-plugin-transform-modules-ui5": "^7.11.1",
+    "babel-plugin-transform-modules-ui5": "~7.10.0",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
@@ -62,9 +62,9 @@
     "@vitest/coverage-v8": "^5.1.2",
     "oxfmt": "^0.82.0",
     "oxlint": "^1.97.0",
-    "oxlint-tsgolint": "^7.0.2009",
+    "tsrs": "7.1.0-rc.2",
     "typescript": "^6.0.3",
-    "vite": "^8.4.1",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2"
   },
   "peerDependencies": {
