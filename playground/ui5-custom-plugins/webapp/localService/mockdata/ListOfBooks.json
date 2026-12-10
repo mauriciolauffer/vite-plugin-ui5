@@ -1,0 +1,10 @@
+[
+  { "ID": 1, "author": "J. R. R. Tolkien", "title": "The Hobbit", "genre": "Fantasy", "stock": 14, "price": 18.99, "currency": "USD", "createdAt": "2025-01-15T09:00:00Z", "modifiedAt": "2025-03-02T12:30:00Z" },
+  { "ID": 2, "author": "Frank Herbert", "title": "Dune", "genre": "Science Fiction", "stock": 8, "price": 21.5, "currency": "USD", "createdAt": "2025-01-15T09:10:00Z", "modifiedAt": "2025-03-04T15:20:00Z" },
+  { "ID": 3, "author": "Ursula K. Le Guin", "title": "The Left Hand of Darkness", "genre": "Science Fiction", "stock": 6, "price": 16.25, "currency": "EUR", "createdAt": "2025-01-16T10:00:00Z", "modifiedAt": "2025-03-07T08:45:00Z" },
+  { "ID": 4, "author": "J. R. R. Tolkien", "title": "The Fellowship of the Ring", "genre": "Fantasy", "stock": 0, "price": 12.99, "currency": "GBP", "createdAt": "2025-01-16T10:15:00Z", "modifiedAt": "2025-03-10T11:00:00Z" },
+  { "ID": 5, "author": "Terry Pratchett", "title": "Guards! Guards!", "genre": "Fantasy", "stock": 11, "price": 15.75, "currency": "AUD", "createdAt": "2025-01-17T08:30:00Z", "modifiedAt": "2025-03-12T14:10:00Z" },
+  { "ID": 6, "author": "Stephen Hawking", "title": "A Brief History of Time", "genre": "Non-Fiction", "stock": 5, "price": 20.0, "currency": "GBP", "createdAt": "2025-01-18T13:00:00Z", "modifiedAt": "2025-03-14T09:35:00Z" },
+  { "ID": 7, "author": "Robert C. Martin", "title": "Clean Code", "genre": "Computing", "stock": 19, "price": 34.99, "currency": "USD", "createdAt": "2025-01-19T11:30:00Z", "modifiedAt": "2025-03-15T16:00:00Z" },
+  { "ID": 8, "author": "Martin Kleppmann", "title": "Designing Data-Intensive Applications", "genre": "Computing", "stock": 4, "price": 42.0, "currency": "EUR", "createdAt": "2025-01-20T14:00:00Z", "modifiedAt": "2025-03-18T10:20:00Z" }
+]

@@ -1,0 +1,8 @@
+#container {
+  block-size: 100dvh;
+}
+
+#container > div,
+#container .sapUiComponentContainer {
+  block-size: 100%;
+}

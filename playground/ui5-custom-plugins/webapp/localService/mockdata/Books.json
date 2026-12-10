@@ -1,0 +1,98 @@
+[
+  {
+    "ID": 1,
+    "author": "J. R. R. Tolkien",
+    "title": "The Hobbit",
+    "descr": "Bilbo Baggins leaves the Shire on an unexpected journey with a company of dwarves.",
+    "genre_ID": "11111111-1111-4111-8111-111111111111",
+    "stock": 14,
+    "price": 18.99,
+    "currency_code": "USD",
+    "createdAt": "2025-01-15T09:00:00Z",
+    "modifiedAt": "2025-03-02T12:30:00Z"
+  },
+  {
+    "ID": 2,
+    "author": "Frank Herbert",
+    "title": "Dune",
+    "descr": "Paul Atreides and his family arrive on the desert planet Arrakis.",
+    "genre_ID": "22222222-2222-4222-8222-222222222222",
+    "stock": 8,
+    "price": 21.5,
+    "currency_code": "USD",
+    "createdAt": "2025-01-15T09:10:00Z",
+    "modifiedAt": "2025-03-04T15:20:00Z"
+  },
+  {
+    "ID": 3,
+    "author": "Ursula K. Le Guin",
+    "title": "The Left Hand of Darkness",
+    "descr": "An envoy visits the planet Gethen, where its inhabitants have no fixed gender.",
+    "genre_ID": "22222222-2222-4222-8222-222222222222",
+    "stock": 6,
+    "price": 16.25,
+    "currency_code": "EUR",
+    "createdAt": "2025-01-16T10:00:00Z",
+    "modifiedAt": "2025-03-07T08:45:00Z"
+  },
+  {
+    "ID": 4,
+    "author": "J. R. R. Tolkien",
+    "title": "The Fellowship of the Ring",
+    "descr": "Frodo sets out from the Shire to destroy the One Ring.",
+    "genre_ID": "33333333-3333-4333-8333-333333333333",
+    "stock": 0,
+    "price": 12.99,
+    "currency_code": "GBP",
+    "createdAt": "2025-01-16T10:15:00Z",
+    "modifiedAt": "2025-03-10T11:00:00Z"
+  },
+  {
+    "ID": 5,
+    "author": "Terry Pratchett",
+    "title": "Guards! Guards!",
+    "descr": "The City Watch faces a plot involving a secret society and a dragon.",
+    "genre_ID": "11111111-1111-4111-8111-111111111111",
+    "stock": 11,
+    "price": 15.75,
+    "currency_code": "AUD",
+    "createdAt": "2025-01-17T08:30:00Z",
+    "modifiedAt": "2025-03-12T14:10:00Z"
+  },
+  {
+    "ID": 6,
+    "author": "Stephen Hawking",
+    "title": "A Brief History of Time",
+    "descr": "An introduction to the history and basic ideas of cosmology.",
+    "genre_ID": "44444444-4444-4444-8444-444444444444",
+    "stock": 5,
+    "price": 20.0,
+    "currency_code": "GBP",
+    "createdAt": "2025-01-18T13:00:00Z",
+    "modifiedAt": "2025-03-14T09:35:00Z"
+  },
+  {
+    "ID": 7,
+    "author": "Robert C. Martin",
+    "title": "Clean Code",
+    "descr": "A practical guide to writing readable, maintainable software.",
+    "genre_ID": "55555555-5555-4555-8555-555555555555",
+    "stock": 19,
+    "price": 34.99,
+    "currency_code": "USD",
+    "createdAt": "2025-01-19T11:30:00Z",
+    "modifiedAt": "2025-03-15T16:00:00Z"
+  },
+  {
+    "ID": 8,
+    "author": "Martin Kleppmann",
+    "title": "Designing Data-Intensive Applications",
+    "descr": "An overview of the principles behind reliable, scalable data systems.",
+    "genre_ID": "55555555-5555-4555-8555-555555555555",
+    "stock": 4,
+    "price": 42.0,
+    "currency_code": "EUR",
+    "createdAt": "2025-01-20T14:00:00Z",
+    "modifiedAt": "2025-03-18T10:20:00Z"
+  }
+]

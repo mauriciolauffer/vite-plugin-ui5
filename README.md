@@ -40,6 +40,11 @@ ui5({
   // Custom module path aliases.
   aliases: { "@shared": "./src/shared" },
 
+  // UI5 Tooling configuration file, relative to the Vite config file directory.
+  // Its package.json (same directory) is used to find middleware dependencies.
+  // Default: "ui5.yaml".
+  ui5ConfigPath: "ui5.yaml",
+
   // Set to true when the app uses ESM syntax (import/export) or TypeScript.
   // The plugin transpiles app files to AMD at serve time
   // using babel-plugin-transform-modules-ui5 so the UI5 loader can handle them.
@@ -113,15 +118,22 @@ Requests to `/resources/*` and `/test-resources/*` are passed through to Vite's 
 
 Any file change inside `webappDir` triggers a full page reload. UI5's AMD loader does not support partial module re-evaluation, so granular HMR is not possible.
 
+### UI5 Tooling middleware in Vite
+
+When `ui5()` starts, it reads `server.customMiddleware` from the configured `ui5.yaml`, finds each named server-middleware extension in the application's declared dependencies, calls its factory with the YAML configuration, and mounts the returned router in Vite. The `playground/ui5-custom-plugins/` app uses this path for `sap-fe-mockserver`; its Vite config only needs `ui5()` and the UI5 resource proxies.
+
+This automatic bridge supports middleware factories that return Connect-compatible handlers and use the project path context provided by the plugin. It does not create UI5 CLI's full project resource graph, so middleware that requires that graph needs a dedicated adapter. UI5 CLI ordering fields such as `afterMiddleware` are ignored: middleware is mounted in `ui5.yaml` order. The configured middleware package runs in the Vite process, so only use trusted dependencies. Vite restarts automatically when `ui5.yaml` changes. Middleware that exposes a `close()` or `dispose()` method on its handler is cleaned up when the server stops.
+
 ---
 
 ## Playground
 
-| App            | Directory                    | Script                | Description                                         |
-| :------------- | :--------------------------- | :-------------------- | :-------------------------------------------------- |
-| UI5 App        | `playground/ui5-app/`        | `npm run dev:ui5`     | Classic UI5 app with UI5/AMD modules                |
-| UI5 ESM App    | `playground/ui5-app-esm/`    | `npm run dev:ui5:esm` | ESM app, transpiled to UI5/AMD by the plugin        |
-| UI5 TypeScript | `playground/ui5-typescript/` | `npm run dev:ui5:ts`  | TypeScript app, transpiled to UI5/AMD by the plugin |
+| App            | Directory                        | Script                   | Description                                                |
+| :------------- | :------------------------------- | :----------------------- | :--------------------------------------------------------- |
+| UI5 App        | `playground/ui5-app/`            | `npm run dev:ui5`        | Classic UI5 app with UI5/AMD modules                       |
+| UI5 ESM App    | `playground/ui5-app-esm/`        | `npm run dev:ui5:esm`    | ESM app, transpiled to UI5/AMD by the plugin               |
+| UI5 TypeScript | `playground/ui5-typescript/`     | `npm run dev:ui5:ts`     | TypeScript app, transpiled to UI5/AMD by the plugin        |
+| Custom Plugins | `playground/ui5-custom-plugins/` | `npm run dev:ui5:plugin` | UI5 Tooling middleware (FE mockserver) mounted inside Vite |
 
 ---
 

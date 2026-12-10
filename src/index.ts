@@ -2,8 +2,11 @@ import type { PluginOption, Plugin } from "vite";
 import { loadUI5Config, type UI5PluginOptions } from "./config.js";
 import { createUI5Resolver, UI5_ESM_MODULE_PREFIX } from "./resolver.js";
 import { createUI5Middleware } from "./middleware.js";
+import { mountUI5CustomMiddleware } from "./ui5-middleware-loader.js";
 import path from "node:path";
 import * as babel from "@babel/core";
+
+const noopDispose = async (): Promise<void> => {};
 
 /**
  * Vite plugin for developing and building UI5 applications without `@ui5/cli`.
@@ -16,6 +19,8 @@ import * as babel from "@babel/core";
  *   UI5 framework resources (`/resources/*`, `/test-resources/*`) are not proxied
  *   by this plugin — configure a Vite `server.proxy` in your `vite.config.ts`
  *   to forward those to the UI5 CDN of your choice.
+ *   UI5 Tooling `server.customMiddleware` entries are loaded from `ui5.yaml`
+ *   when their extensions return Connect-compatible handlers.
  * - **`vite-plugin-ui5:resolver`** — resolves app-namespace and `sap/*`
  *   imports to their local files or virtual ESM wrappers.
  *
@@ -31,6 +36,9 @@ import * as babel from "@babel/core";
 export function ui5(options: UI5PluginOptions = {}): PluginOption[] {
   // Initial load using cwd — used only to suggest root in config().
   const initial = loadUI5Config(options);
+  // Re-resolved in configResolved: relative paths are based on the Vite config file directory.
+  let ui5ConfigPath = path.resolve(options.ui5ConfigPath ?? "ui5.yaml");
+  let disposeCustomMiddleware = noopDispose;
 
   // Re-resolved in configResolved once Vite's final root is known.
   // If the user set root explicitly, their value wins over the plugin suggestion.
@@ -56,6 +64,10 @@ export function ui5(options: UI5PluginOptions = {}): PluginOption[] {
     },
 
     configResolved(config) {
+      ui5ConfigPath = path.resolve(
+        config.configFile ? path.dirname(config.configFile) : process.cwd(),
+        options.ui5ConfigPath ?? "ui5.yaml",
+      );
       // If the user set root explicitly it differs from what the plugin suggested.
       // Re-run loadUI5Config with webappPath overridden to the user's root so all
       // derived values (appNamespace, manifest) stay consistent.
@@ -73,12 +85,31 @@ export function ui5(options: UI5PluginOptions = {}): PluginOption[] {
       }
     },
 
-    configureServer(server) {
+    async configureServer(server) {
       middleware(server);
       // Vite only watches files it resolves as modules. Since the middleware
       // intercepts all files in webappDir before Vite registers them, we add
       // webappDir explicitly so the watcher fires on any change there.
       server.watcher.add(resolved.webappDir);
+      server.watcher.add(ui5ConfigPath);
+      server.watcher.on("change", (file) => {
+        if (path.resolve(file) === ui5ConfigPath) {
+          server.config.logger.info("[vite-plugin-ui5] ui5.yaml changed, restarting server");
+          void server.restart();
+        }
+      });
+      disposeCustomMiddleware = await mountUI5CustomMiddleware({
+        server,
+        configPath: ui5ConfigPath,
+        projectRoot: path.dirname(ui5ConfigPath),
+        sourcePath: resolved.webappDir,
+      });
+    },
+
+    // Called when the dev server closes (including restarts).
+    async closeBundle() {
+      await disposeCustomMiddleware();
+      disposeCustomMiddleware = noopDispose;
     },
 
     async transform(code, id) {

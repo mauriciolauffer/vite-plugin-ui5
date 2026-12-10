@@ -1,0 +1,10 @@
+[
+  { "ID_texts": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1", "locale": "de", "ID": 1, "title": "Der Hobbit", "descr": "Bilbo Beutlin verlässt das Auenland und begibt sich mit einer Gruppe Zwerge auf eine unerwartete Reise." },
+  { "ID_texts": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2", "locale": "de", "ID": 2, "title": "Der Wüstenplanet", "descr": "Paul Atreides und seine Familie kommen auf dem Wüstenplaneten Arrakis an." },
+  { "ID_texts": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3", "locale": "de", "ID": 3, "title": "Die linke Hand der Dunkelheit", "descr": "Ein Gesandter besucht den Planeten Gethen, dessen Bewohner kein festes Geschlecht haben." },
+  { "ID_texts": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4", "locale": "de", "ID": 4, "title": "Die Gefährten", "descr": "Frodo bricht aus dem Auenland auf, um den Einen Ring zu zerstören." },
+  { "ID_texts": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5", "locale": "de", "ID": 5, "title": "Wachen! Wachen!", "descr": "Die Stadtwache wird mit einer Verschwörung und einem Drachen konfrontiert." },
+  { "ID_texts": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6", "locale": "de", "ID": 6, "title": "Eine kurze Geschichte der Zeit", "descr": "Eine Einführung in die Geschichte und die grundlegenden Ideen der Kosmologie." },
+  { "ID_texts": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa7", "locale": "de", "ID": 7, "title": "Clean Code", "descr": "Ein praktischer Leitfaden für lesbare und wartbare Software." },
+  { "ID_texts": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa8", "locale": "de", "ID": 8, "title": "Designing Data-Intensive Applications", "descr": "Ein Überblick über die Prinzipien zuverlässiger und skalierbarer Datensysteme." }
+]

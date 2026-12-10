@@ -7,6 +7,8 @@ export interface UI5PluginOptions {
    * Path to webapp directory relative to cwd. Defaults to 'webapp'.
    */
   webappPath?: string;
+  /** Path to the UI5 Tooling configuration file. Defaults to `ui5.yaml` in cwd. */
+  ui5ConfigPath?: string;
   /**
    * Custom path aliases
    */

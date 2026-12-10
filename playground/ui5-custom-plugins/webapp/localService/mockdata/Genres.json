@@ -1,0 +1,7 @@
+[
+  { "ID": "11111111-1111-4111-8111-111111111111", "name": "Fantasy", "descr": "Stories featuring magical elements and imaginary worlds.", "parent_ID": null },
+  { "ID": "22222222-2222-4222-8222-222222222222", "name": "Science Fiction", "descr": "Stories exploring imagined science, technology, or futures.", "parent_ID": null },
+  { "ID": "33333333-3333-4333-8333-333333333333", "name": "Epic Fantasy", "descr": "Fantasy stories told on a broad scale, often across a series.", "parent_ID": "11111111-1111-4111-8111-111111111111" },
+  { "ID": "44444444-4444-4444-8444-444444444444", "name": "Non-Fiction", "descr": "Works presenting factual information and ideas.", "parent_ID": null },
+  { "ID": "55555555-5555-4555-8555-555555555555", "name": "Computing", "descr": "Books about software, computers, and information systems.", "parent_ID": "44444444-4444-4444-8444-444444444444" }
+]

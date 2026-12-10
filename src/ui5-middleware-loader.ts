@@ -1,0 +1,329 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { parse } from "yaml";
+import type { Connect, ViteDevServer } from "vite";
+
+interface CustomMiddlewareDefinition {
+  name: string;
+  mountPath?: string;
+  configuration?: unknown;
+}
+
+interface UI5ProjectConfig {
+  server?: {
+    customMiddleware?: CustomMiddlewareDefinition[];
+  };
+}
+
+interface UI5ExtensionDescriptor {
+  kind?: string;
+  type?: string;
+  metadata?: { name?: string };
+  middleware?: { path?: string };
+}
+
+interface PackageJson {
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
+}
+
+interface UI5MiddlewareParameters {
+  options: { configuration?: unknown };
+  middlewareUtil: {
+    getProject: () => { getSourcePath: () => string };
+  };
+}
+
+type UI5MiddlewareFactory = (parameters: UI5MiddlewareParameters) => unknown | Promise<unknown>;
+
+interface ResolvedMiddlewareExtension {
+  name: string;
+  packageRoot: string;
+  middlewareRelativePath: string;
+}
+
+const npmPackageNamePattern = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/;
+
+/** Mounts compatible UI5 Tooling middleware declared in the project's ui5.yaml. */
+export async function mountUI5CustomMiddleware({
+  server,
+  configPath,
+  projectRoot,
+  sourcePath,
+}: {
+  server: ViteDevServer;
+  configPath: string;
+  projectRoot: string;
+  sourcePath: string;
+}): Promise<() => Promise<void>> {
+  const definitions = await readCustomMiddleware(configPath);
+  if (definitions.length === 0) return async () => {};
+
+  const extensions = await discoverMiddlewareExtensions(projectRoot);
+
+  const routers: unknown[] = [];
+
+  // Factory initialization can have side effects, so preserve the order from ui5.yaml.
+  for (const definition of definitions) {
+    const extension = resolveMiddlewareExtension(definition.name, extensions);
+    // eslint-disable-next-line no-await-in-loop -- Middleware factories can share state.
+    const extensionPath = await resolveMiddlewarePath(extension);
+    // eslint-disable-next-line no-await-in-loop -- Keep initialization in UI5 config order.
+    const router = await createMiddlewareRouter({
+      definition,
+      extensionPath,
+      sourcePath,
+    });
+    server.middlewares.use(definition.mountPath ?? "/", router);
+    routers.push(router);
+  }
+
+  return async () => {
+    // Release resources (watchers, handles) held by middleware that expose a cleanup method.
+    await Promise.all(
+      routers.map(async (router) => {
+        const target = router as { close?: unknown; dispose?: unknown };
+        const cleanup = typeof target.close === "function" ? target.close : target.dispose;
+        if (typeof cleanup === "function") await cleanup.call(router);
+      }),
+    );
+  };
+}
+
+async function readCustomMiddleware(configPath: string): Promise<CustomMiddlewareDefinition[]> {
+  let source: string;
+  try {
+    source = await fs.readFile(configPath, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+
+  const config = parse(source) as UI5ProjectConfig | null;
+  const definitions = config?.server?.customMiddleware ?? [];
+  if (!Array.isArray(definitions)) {
+    throw new TypeError(
+      `[vite-plugin-ui5] server.customMiddleware in ${configPath} must be an array`,
+    );
+  }
+
+  for (const [index, definition] of definitions.entries()) {
+    if (!definition || typeof definition.name !== "string" || !definition.name.trim()) {
+      throw new TypeError(
+        `[vite-plugin-ui5] Middleware entry ${index} in ${configPath} must have a name`,
+      );
+    }
+    if (definition.mountPath !== undefined && typeof definition.mountPath !== "string") {
+      throw new TypeError(
+        `[vite-plugin-ui5] mountPath for middleware "${definition.name}" must be a string`,
+      );
+    }
+    if (
+      definition.mountPath !== undefined &&
+      (!definition.mountPath || !definition.mountPath.startsWith("/"))
+    ) {
+      throw new TypeError(
+        `[vite-plugin-ui5] mountPath for middleware "${definition.name}" must start with /`,
+      );
+    }
+  }
+
+  return definitions;
+}
+
+async function discoverMiddlewareExtensions(
+  projectRoot: string,
+): Promise<ResolvedMiddlewareExtension[]> {
+  const packageJsonPath = path.join(projectRoot, "package.json");
+  let packageJson: PackageJson;
+  try {
+    packageJson = JSON.parse(await fs.readFile(packageJsonPath, "utf8")) as PackageJson;
+  } catch (cause) {
+    throw new Error(
+      `[vite-plugin-ui5] Could not read ${packageJsonPath}. It is required to find the UI5 middleware declared in ui5.yaml`,
+      { cause },
+    );
+  }
+
+  const dependencies = new Set([
+    ...Object.keys(packageJson.dependencies ?? {}),
+    ...Object.keys(packageJson.devDependencies ?? {}),
+    ...Object.keys(packageJson.optionalDependencies ?? {}),
+  ]);
+  const extensions = await Promise.all(
+    [...dependencies]
+      .filter((name) => npmPackageNamePattern.test(name))
+      .map((name) => findMiddlewareExtension(name, projectRoot)),
+  );
+
+  return extensions.filter(
+    (extension): extension is ResolvedMiddlewareExtension => extension !== null,
+  );
+}
+
+async function findMiddlewareExtension(
+  packageName: string,
+  projectRoot: string,
+): Promise<ResolvedMiddlewareExtension | null> {
+  const installed = await findInstalledPackage(packageName, projectRoot);
+  // Most dependencies are not UI5 extensions: skip YAML parsing and realpath for them.
+  if (!installed?.descriptorSource?.includes("server-middleware")) return null;
+
+  let descriptor: UI5ExtensionDescriptor | null;
+  try {
+    descriptor = parse(installed.descriptorSource) as UI5ExtensionDescriptor | null;
+  } catch {
+    return null;
+  }
+
+  if (
+    descriptor?.kind !== "extension" ||
+    descriptor.type !== "server-middleware" ||
+    typeof descriptor.metadata?.name !== "string" ||
+    !descriptor.metadata.name ||
+    typeof descriptor.middleware?.path !== "string" ||
+    !descriptor.middleware.path
+  ) {
+    return null;
+  }
+
+  return {
+    name: descriptor.metadata.name,
+    packageRoot: await fs.realpath(installed.directory),
+    middlewareRelativePath: descriptor.middleware.path,
+  };
+}
+
+/**
+ * Locates the nearest installation of a package by walking up `node_modules`
+ * directories and reads its `ui5.yaml` in the same step (one read per package).
+ * Unlike `require.resolve`, this works for ESM-only packages and packages whose
+ * `exports` map does not expose `package.json`.
+ */
+async function findInstalledPackage(
+  packageName: string,
+  startDir: string,
+): Promise<{ directory: string; descriptorSource: string | null } | null> {
+  let directory = path.resolve(startDir);
+  for (;;) {
+    const candidate = path.join(directory, "node_modules", packageName);
+    try {
+      // eslint-disable-next-line no-await-in-loop -- Must stop at the nearest installation.
+      const descriptorSource = await fs.readFile(path.join(candidate, "ui5.yaml"), "utf8");
+      return { directory: candidate, descriptorSource };
+    } catch {
+      // No ui5.yaml here; check whether the package is installed at this level.
+    }
+    try {
+      // eslint-disable-next-line no-await-in-loop -- Same as above.
+      await fs.access(path.join(candidate, "package.json"));
+      return { directory: candidate, descriptorSource: null };
+    } catch {
+      // Not installed at this level; keep walking up.
+    }
+    const parent = path.dirname(directory);
+    if (parent === directory) return null;
+    directory = parent;
+  }
+}
+
+function resolveMiddlewareExtension(
+  middlewareName: string,
+  extensions: ResolvedMiddlewareExtension[],
+): ResolvedMiddlewareExtension {
+  const matchingExtensions = extensions.filter((extension) => extension.name === middlewareName);
+  const uniquePackages = new Map(
+    matchingExtensions.map((extension) => [extension.packageRoot, extension]),
+  );
+
+  const [onlyMatch] = uniquePackages.values();
+  if (uniquePackages.size === 1 && onlyMatch) return onlyMatch;
+  if (uniquePackages.size > 1) {
+    throw new Error(
+      `[vite-plugin-ui5] Multiple installed packages provide UI5 middleware "${middlewareName}"`,
+    );
+  }
+
+  throw new Error(
+    `[vite-plugin-ui5] Could not resolve UI5 middleware "${middlewareName}" from the application's dependencies`,
+  );
+}
+
+async function resolveMiddlewarePath(extension: ResolvedMiddlewareExtension): Promise<string> {
+  let packageRoot: string;
+  let middlewarePath: string;
+  try {
+    packageRoot = await fs.realpath(extension.packageRoot);
+    middlewarePath = await fs.realpath(path.resolve(packageRoot, extension.middlewareRelativePath));
+  } catch (cause) {
+    throw new Error(
+      `[vite-plugin-ui5] Could not resolve the middleware file for extension "${extension.name}"`,
+      { cause },
+    );
+  }
+  if (!isPathInside(packageRoot, middlewarePath) || middlewarePath === packageRoot) {
+    throw new Error(
+      `[vite-plugin-ui5] Middleware path for extension "${extension.name}" must stay inside its package`,
+    );
+  }
+  return middlewarePath;
+}
+
+async function createMiddlewareRouter({
+  definition,
+  extensionPath,
+  sourcePath,
+}: {
+  definition: CustomMiddlewareDefinition;
+  extensionPath: string;
+  sourcePath: string;
+}): Promise<Connect.HandleFunction> {
+  let factory: UI5MiddlewareFactory;
+  try {
+    const middlewareModule = await import(pathToFileURL(extensionPath).href);
+    const factoryCandidate: unknown = middlewareModule.default ?? middlewareModule;
+    if (typeof factoryCandidate !== "function") {
+      throw new TypeError(
+        `[vite-plugin-ui5] UI5 middleware "${definition.name}" does not export a factory function`,
+      );
+    }
+    factory = factoryCandidate as UI5MiddlewareFactory;
+  } catch (cause) {
+    throw new Error(`[vite-plugin-ui5] Failed to load middleware "${definition.name}"`, { cause });
+  }
+
+  const parameters: UI5MiddlewareParameters = {
+    options: { configuration: definition.configuration },
+    middlewareUtil: {
+      getProject: () => ({ getSourcePath: () => sourcePath }),
+    },
+  };
+
+  let router: unknown;
+  try {
+    router = await factory(parameters);
+  } catch (cause) {
+    throw new Error(`[vite-plugin-ui5] Failed to initialize middleware "${definition.name}"`, {
+      cause,
+    });
+  }
+
+  if (typeof router !== "function") {
+    throw new TypeError(
+      `[vite-plugin-ui5] UI5 middleware "${definition.name}" did not return a request handler`,
+    );
+  }
+
+  return router as Connect.HandleFunction;
+}
+
+function isPathInside(parent: string, candidate: string): boolean {
+  const relativePath = path.relative(parent, candidate);
+  return (
+    relativePath !== ".." &&
+    !relativePath.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relativePath)
+  );
+}
