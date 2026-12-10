@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/mauriciolauffer/vite-plugin-ui5/compare/v0.2.1...v0.3.0) (2026-12-10)
+
+
+### Features
+
+* add support to ui5 custom middleware plugins ([#9](https://github.com/mauriciolauffer/vite-plugin-ui5/issues/9)) ([28db027](https://github.com/mauriciolauffer/vite-plugin-ui5/commit/28db0279a23c2d98ff3e6f25fc51a7351941fb41))
+
 ## [0.2.1](https://github.com/mauriciolauffer/vite-plugin-ui5/compare/v0.2.0...v0.2.1) (2026-10-14)
 
 
