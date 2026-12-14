@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { parse } from "yaml";
+import { parse, parseAllDocuments } from "yaml";
 import type { Connect, ViteDevServer } from "vite";
 
 interface CustomMiddlewareDefinition {
@@ -155,45 +155,46 @@ async function discoverMiddlewareExtensions(
   const extensions = await Promise.all(
     [...dependencies]
       .filter((name) => npmPackageNamePattern.test(name))
-      .map((name) => findMiddlewareExtension(name, projectRoot)),
+      .map((name) => findMiddlewareExtensions(name, projectRoot)),
   );
 
-  return extensions.filter(
-    (extension): extension is ResolvedMiddlewareExtension => extension !== null,
-  );
+  return extensions.flat();
 }
 
-async function findMiddlewareExtension(
+/** A package's ui5.yaml may hold several YAML documents (e.g. a task and a middleware). */
+async function findMiddlewareExtensions(
   packageName: string,
   projectRoot: string,
-): Promise<ResolvedMiddlewareExtension | null> {
+): Promise<ResolvedMiddlewareExtension[]> {
   const installed = await findInstalledPackage(packageName, projectRoot);
   // Most dependencies are not UI5 extensions: skip YAML parsing and realpath for them.
-  if (!installed?.descriptorSource?.includes("server-middleware")) return null;
+  if (!installed?.descriptorSource?.includes("server-middleware")) return [];
 
-  let descriptor: UI5ExtensionDescriptor | null;
-  try {
-    descriptor = parse(installed.descriptorSource) as UI5ExtensionDescriptor | null;
-  } catch {
-    return null;
-  }
+  const descriptors = parseAllDocuments(installed.descriptorSource)
+    .filter((document) => document.errors.length === 0)
+    .map((document) => document.toJS() as UI5ExtensionDescriptor | null);
 
-  if (
-    descriptor?.kind !== "extension" ||
-    descriptor.type !== "server-middleware" ||
-    typeof descriptor.metadata?.name !== "string" ||
-    !descriptor.metadata.name ||
-    typeof descriptor.middleware?.path !== "string" ||
-    !descriptor.middleware.path
-  ) {
-    return null;
-  }
+  const middleware = descriptors.flatMap((descriptor) => {
+    if (
+      descriptor?.kind !== "extension" ||
+      descriptor.type !== "server-middleware" ||
+      typeof descriptor.metadata?.name !== "string" ||
+      !descriptor.metadata.name ||
+      typeof descriptor.middleware?.path !== "string" ||
+      !descriptor.middleware.path
+    ) {
+      return [];
+    }
+    return [{ name: descriptor.metadata.name, middlewareRelativePath: descriptor.middleware.path }];
+  });
+  if (middleware.length === 0) return [];
 
-  return {
-    name: descriptor.metadata.name,
-    packageRoot: await fs.realpath(installed.directory),
-    middlewareRelativePath: descriptor.middleware.path,
-  };
+  const packageRoot = await fs.realpath(installed.directory);
+  return middleware.map(({ name, middlewareRelativePath }) => ({
+    name,
+    packageRoot,
+    middlewareRelativePath,
+  }));
 }
 
 /**

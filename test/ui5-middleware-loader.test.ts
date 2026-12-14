@@ -210,6 +210,21 @@ describe("mountUI5CustomMiddleware — extension discovery", () => {
     expect(used.map(([mount]) => mount)).toEqual(["/", "/two"]);
   });
 
+  it("finds middleware in a multi-document ui5.yaml", async () => {
+    await installExtension("multi-mw", { name: "unused" });
+    await write(
+      "node_modules/multi-mw/ui5.yaml",
+      [
+        'specVersion: "3.0"\nkind: extension\ntype: task\nmetadata:\n  name: multi-task\ntask:\n  path: task.js\n',
+        'specVersion: "3.0"\nkind: extension\ntype: server-middleware\nmetadata:\n  name: multi-middleware\nmiddleware:\n  path: mw.mjs\n',
+      ].join("---\n"),
+    );
+    await setup("    - name: multi-middleware\n", ["multi-mw"]);
+    const { server, used } = fakeServer();
+    await run(server);
+    expect(used).toHaveLength(1);
+  });
+
   it("finds packages hoisted into a parent node_modules", async () => {
     await installExtension("hoisted-mw", { name: "hoisted" });
     await write("app/package.json", JSON.stringify({ dependencies: { "hoisted-mw": "*" } }));
