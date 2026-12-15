@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/mauriciolauffer/vite-plugin-ui5/compare/v0.3.0...v0.4.0) (2026-12-15)
+
+
+### Features
+
+* add support to multiple plugins ([#11](https://github.com/mauriciolauffer/vite-plugin-ui5/issues/11)) ([fdb8e62](https://github.com/mauriciolauffer/vite-plugin-ui5/commit/fdb8e628aac7c4031508a7ce8beba829177a30e7))
+
 ## [0.3.0](https://github.com/mauriciolauffer/vite-plugin-ui5/compare/v0.2.1...v0.3.0) (2026-12-10)
 
 
