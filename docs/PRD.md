@@ -64,7 +64,7 @@
 
 **US-5. UI5 Tooling middleware.** As a Fiori elements developer, I want `server.customMiddleware` from `ui5.yaml` to run inside Vite so that I can use the mockserver without `ui5 serve`.
 
-- Opt-in: the plugin reads no UI5 config unless `ui5ConfigPath` is set (unset and `""` both mean off). Apps without UI5 middleware therefore pay no file I/O or YAML parsing, and a `ui5.yaml` meant for `ui5 serve` cannot break Vite startup.
+- Opt-in: the plugin reads no UI5 config unless `ui5ConfigPath` is set (unset and `""` both mean off). Like `webappPath`, it is resolved against cwd. Vite's `config` hook runs before the config file location is known, so the webapp root cannot depend on it, and both options use the same base. Apps without UI5 middleware therefore pay no file I/O or YAML parsing, and a `ui5.yaml` meant for `ui5 serve` cannot break Vite startup.
 - When `ui5ConfigPath` is unset, the plugin logs one hint at startup, without touching the file system.
 - Middleware is looked up in the project's `package.json` dependencies (`dependencies`, `devDependencies`, `optionalDependencies`). Packages are found by walking up `node_modules`, so hoisted and ESM-only packages work.
 - Middleware is mounted in `ui5.yaml` order at its `mountPath` (default `/`). `afterMiddleware` and `beforeMiddleware` are ignored.
@@ -114,7 +114,7 @@ vite.config ── ui5(options) ──┬─ vite-plugin-ui5 (enforce: pre)
 | Module                         | Responsibility                                                                    |
 | ------------------------------ | --------------------------------------------------------------------------------- |
 | `src/config.ts`                | Options and `manifest.json` namespace detection                                   |
-| `src/resolver.ts`              | Import resolution with caching                                                    |
+| `src/resolver.ts`              | Import resolution, contained to `webappDir` and each alias target                 |
 | `src/middleware.ts`            | Static serving for `webappDir`                                                    |
 | `src/ui5-middleware-loader.ts` | Reads `ui5.yaml`, discovers extensions, initializes factories, and mounts routers |
 

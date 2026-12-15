@@ -1,6 +1,6 @@
 import type { Plugin, PluginOption, ResolvedConfig, Rollup, ViteDevServer } from "vite";
 import type * as Babel from "@babel/core";
-import { loadUI5Config, type UI5PluginOptions } from "./config.js";
+import { type AppConfig, loadAppConfig, type UI5PluginOptions } from "./config.js";
 import { createUI5Resolver, UI5_ESM_MODULE_PREFIX } from "./resolver.js";
 import { createUI5Middleware } from "./middleware.js";
 import { mountUI5CustomMiddleware } from "./ui5-middleware-loader.js";
@@ -41,37 +41,35 @@ export function ui5(options: UI5PluginOptions = {}): PluginOption[] {
 }
 
 export default ui5;
-export { loadUI5Config } from "./config.js";
+export { loadAppConfig, loadUI5Config, type AppConfig, type UI5PluginOptions } from "./config.js";
 export { createUI5Resolver } from "./resolver.js";
 export { createUI5Middleware } from "./middleware.js";
-
-type UI5Config = ReturnType<typeof loadUI5Config>;
 
 /** State shared by the three plugins. Fields are replaced once Vite's config is resolved. */
 interface PluginState {
   readonly options: UI5PluginOptions;
   /** Config loaded from cwd. Only used to suggest Vite's root in `config()`. */
-  readonly initial: UI5Config;
+  readonly initial: AppConfig;
   /** Config for Vite's final root. Differs from `initial` when the user sets `root`. */
-  config: UI5Config;
+  config: AppConfig;
   serveWebapp: ReturnType<typeof createUI5Middleware>;
   resolver: ReturnType<typeof createUI5Resolver>;
   /** Absolute path of the UI5 Tooling config, or undefined when none is loaded. */
-  ui5ConfigPath: string | undefined;
+  readonly ui5ConfigPath: string | undefined;
   disposeCustomMiddleware: () => Promise<void>;
 }
 
 const noopDispose = async (): Promise<void> => {};
 
 function createPluginState(options: UI5PluginOptions): PluginState {
-  const initial = loadUI5Config(options);
+  const initial = loadAppConfig(options);
   return {
     options,
     initial,
     config: initial,
     serveWebapp: createWebappMiddleware(initial),
     resolver: createResolver(initial, options),
-    ui5ConfigPath: resolveUI5ConfigPath(options.ui5ConfigPath, process.cwd()),
+    ui5ConfigPath: resolveUI5ConfigPath(options.ui5ConfigPath),
     disposeCustomMiddleware: noopDispose,
   };
 }
@@ -167,20 +165,13 @@ function createEsmPlugin(state: PluginState): Plugin {
   };
 }
 
-/**
- * Re-resolves paths once Vite's config is final: `ui5ConfigPath` is relative to
- * the Vite config file, and a user-set `root` replaces the suggested webapp dir.
- */
+/** A user-set Vite `root` replaces the suggested webapp dir, so app settings are re-read for it. */
 function applyResolvedViteConfig(state: PluginState, viteConfig: ResolvedConfig): void {
-  const configDir = viteConfig.configFile ? path.dirname(viteConfig.configFile) : process.cwd();
-  state.ui5ConfigPath = resolveUI5ConfigPath(state.options.ui5ConfigPath, configDir);
-
-  if (viteConfig.root !== state.initial.webappDir) {
-    // Re-run with the user's root so appNamespace and manifest stay consistent.
-    state.config = loadUI5Config({ ...state.options, webappPath: viteConfig.root });
-    state.serveWebapp = createWebappMiddleware(state.config);
-    state.resolver = createResolver(state.config, state.options);
-  }
+  if (viteConfig.root === state.initial.webappDir) return;
+  // Re-run with the user's root so appNamespace and manifest stay consistent.
+  state.config = loadAppConfig({ ...state.options, webappPath: viteConfig.root });
+  state.serveWebapp = createWebappMiddleware(state.config);
+  state.resolver = createResolver(state.config, state.options);
 }
 
 /** Mounts `server.customMiddleware` from the UI5 config and restarts Vite when that file changes. */
@@ -213,23 +204,23 @@ function hintAboutIgnoredUI5Config(server: ViteDevServer): void {
   );
 }
 
-/** Resolves `ui5ConfigPath` against `baseDir`. A falsy value means "do not load a UI5 config". */
-function resolveUI5ConfigPath(option: string | undefined, baseDir: string): string | undefined {
-  return option ? path.resolve(baseDir, option) : undefined;
+/** Resolves `ui5ConfigPath` against cwd, like `webappPath`. A falsy value means "do not load a UI5 config". */
+function resolveUI5ConfigPath(option: string | undefined): string | undefined {
+  return option ? path.resolve(option) : undefined;
 }
 
 /** True for `.js`/`.ts` files inside webappDir when the app is written as ESM. */
-function isAppScript(config: UI5Config, id: string): boolean {
+function isAppScript(config: AppConfig, id: string): boolean {
   return (
     config.isESM && (id.endsWith(".js") || id.endsWith(".ts")) && isInsideDir(config.webappDir, id)
   );
 }
 
-function createWebappMiddleware(config: UI5Config) {
+function createWebappMiddleware(config: AppConfig) {
   return createUI5Middleware({ webappDir: config.webappDir, isESM: config.isESM });
 }
 
-function createResolver(config: UI5Config, options: UI5PluginOptions) {
+function createResolver(config: AppConfig, options: UI5PluginOptions) {
   return createUI5Resolver({
     appNamespace: config.appNamespace,
     webappDir: config.webappDir,

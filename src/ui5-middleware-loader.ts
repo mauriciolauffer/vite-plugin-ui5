@@ -3,6 +3,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parse, parseAllDocuments } from "yaml";
 import type { Connect, ViteDevServer } from "vite";
+import { isInsideDir } from "./paths.js";
 
 interface CustomMiddlewareDefinition {
   name: string;
@@ -40,6 +41,7 @@ type UI5MiddlewareFactory = (parameters: UI5MiddlewareParameters) => unknown | P
 
 interface ResolvedMiddlewareExtension {
   name: string;
+  /** Real path (symlinks resolved) of the package directory. */
   packageRoot: string;
   middlewareRelativePath: string;
 }
@@ -63,33 +65,30 @@ export async function mountUI5CustomMiddleware({
 
   const extensions = await discoverMiddlewareExtensions(projectRoot);
 
-  const routers: unknown[] = [];
-
-  // Factory initialization can have side effects, so preserve the order from ui5.yaml.
+  const routers: Connect.HandleFunction[] = [];
+  // Mount sequentially in ui5.yaml order: factory initialization can have side effects.
   for (const definition of definitions) {
     const extension = resolveMiddlewareExtension(definition.name, extensions);
-    // eslint-disable-next-line no-await-in-loop -- Middleware factories can share state.
+    // eslint-disable-next-line no-await-in-loop -- Sequential by design, see above.
     const extensionPath = await resolveMiddlewarePath(extension);
-    // eslint-disable-next-line no-await-in-loop -- Keep initialization in UI5 config order.
-    const router = await createMiddlewareRouter({
-      definition,
-      extensionPath,
-      sourcePath,
-    });
+    // eslint-disable-next-line no-await-in-loop -- Sequential by design, see above.
+    const router = await createMiddlewareRouter({ definition, extensionPath, sourcePath });
     server.middlewares.use(definition.mountPath ?? "/", router);
     routers.push(router);
   }
 
-  return async () => {
-    // Release resources (watchers, handles) held by middleware that expose a cleanup method.
-    await Promise.all(
-      routers.map(async (router) => {
-        const target = router as { close?: unknown; dispose?: unknown };
-        const cleanup = typeof target.close === "function" ? target.close : target.dispose;
-        if (typeof cleanup === "function") await cleanup.call(router);
-      }),
-    );
-  };
+  return () => disposeRouters(routers);
+}
+
+/** Releases resources (watchers, handles) held by middleware that expose `close()` or `dispose()`. */
+async function disposeRouters(routers: Connect.HandleFunction[]): Promise<void> {
+  await Promise.all(
+    routers.map(async (router) => {
+      const target = router as { close?: unknown; dispose?: unknown };
+      const cleanup = typeof target.close === "function" ? target.close : target.dispose;
+      if (typeof cleanup === "function") await cleanup.call(router);
+    }),
+  );
 }
 
 async function readCustomMiddleware(configPath: string): Promise<CustomMiddlewareDefinition[]> {
@@ -110,27 +109,34 @@ async function readCustomMiddleware(configPath: string): Promise<CustomMiddlewar
   }
 
   for (const [index, definition] of definitions.entries()) {
-    if (!definition || typeof definition.name !== "string" || !definition.name.trim()) {
-      throw new TypeError(
-        `[vite-plugin-ui5] Middleware entry ${index} in ${configPath} must have a name`,
-      );
-    }
-    if (definition.mountPath !== undefined && typeof definition.mountPath !== "string") {
-      throw new TypeError(
-        `[vite-plugin-ui5] mountPath for middleware "${definition.name}" must be a string`,
-      );
-    }
-    if (
-      definition.mountPath !== undefined &&
-      (!definition.mountPath || !definition.mountPath.startsWith("/"))
-    ) {
-      throw new TypeError(
-        `[vite-plugin-ui5] mountPath for middleware "${definition.name}" must start with /`,
-      );
-    }
+    validateMiddlewareDefinition(definition, index, configPath);
   }
 
   return definitions;
+}
+
+function validateMiddlewareDefinition(
+  definition: CustomMiddlewareDefinition | null,
+  index: number,
+  configPath: string,
+): void {
+  if (!definition || typeof definition.name !== "string" || !definition.name.trim()) {
+    throw new TypeError(
+      `[vite-plugin-ui5] Middleware entry ${index} in ${configPath} must have a name`,
+    );
+  }
+  const { mountPath } = definition;
+  if (mountPath === undefined) return;
+  if (typeof mountPath !== "string") {
+    throw new TypeError(
+      `[vite-plugin-ui5] mountPath for middleware "${definition.name}" must be a string`,
+    );
+  }
+  if (!mountPath.startsWith("/")) {
+    throw new TypeError(
+      `[vite-plugin-ui5] mountPath for middleware "${definition.name}" must start with /`,
+    );
+  }
 }
 
 async function discoverMiddlewareExtensions(
@@ -263,10 +269,9 @@ function resolveMiddlewareExtension(
 }
 
 async function resolveMiddlewarePath(extension: ResolvedMiddlewareExtension): Promise<string> {
-  let packageRoot: string;
+  const { packageRoot } = extension;
   let middlewarePath: string;
   try {
-    packageRoot = await fs.realpath(extension.packageRoot);
     middlewarePath = await fs.realpath(path.resolve(packageRoot, extension.middlewareRelativePath));
   } catch (cause) {
     throw new Error(
@@ -274,7 +279,7 @@ async function resolveMiddlewarePath(extension: ResolvedMiddlewareExtension): Pr
       { cause },
     );
   }
-  if (!isPathInside(packageRoot, middlewarePath) || middlewarePath === packageRoot) {
+  if (!isInsideDir(packageRoot, middlewarePath)) {
     throw new Error(
       `[vite-plugin-ui5] Middleware path for extension "${extension.name}" must stay inside its package`,
     );
@@ -291,30 +296,14 @@ async function createMiddlewareRouter({
   extensionPath: string;
   sourcePath: string;
 }): Promise<Connect.HandleFunction> {
-  let factory: UI5MiddlewareFactory;
-  try {
-    const middlewareModule = await import(pathToFileURL(extensionPath).href);
-    const factoryCandidate: unknown = middlewareModule.default ?? middlewareModule;
-    if (typeof factoryCandidate !== "function") {
-      throw new TypeError(
-        `[vite-plugin-ui5] UI5 middleware "${definition.name}" does not export a factory function`,
-      );
-    }
-    factory = factoryCandidate as UI5MiddlewareFactory;
-  } catch (cause) {
-    throw new Error(`[vite-plugin-ui5] Failed to load middleware "${definition.name}"`, { cause });
-  }
-
-  const parameters: UI5MiddlewareParameters = {
-    options: { configuration: definition.configuration },
-    middlewareUtil: {
-      getProject: () => ({ getSourcePath: () => sourcePath }),
-    },
-  };
+  const factory = await loadMiddlewareFactory(definition.name, extensionPath);
 
   let router: unknown;
   try {
-    router = await factory(parameters);
+    router = await factory({
+      options: { configuration: definition.configuration },
+      middlewareUtil: { getProject: () => ({ getSourcePath: () => sourcePath }) },
+    });
   } catch (cause) {
     throw new Error(`[vite-plugin-ui5] Failed to initialize middleware "${definition.name}"`, {
       cause,
@@ -326,15 +315,26 @@ async function createMiddlewareRouter({
       `[vite-plugin-ui5] UI5 middleware "${definition.name}" did not return a request handler`,
     );
   }
-
   return router as Connect.HandleFunction;
 }
 
-function isPathInside(parent: string, candidate: string): boolean {
-  const relativePath = path.relative(parent, candidate);
-  return (
-    relativePath !== ".." &&
-    !relativePath.startsWith(`..${path.sep}`) &&
-    !path.isAbsolute(relativePath)
-  );
+/** Imports the middleware module and returns its factory (default export, or the CommonJS export). */
+async function loadMiddlewareFactory(
+  name: string,
+  extensionPath: string,
+): Promise<UI5MiddlewareFactory> {
+  let middlewareModule: { default?: unknown };
+  try {
+    middlewareModule = await import(pathToFileURL(extensionPath).href);
+  } catch (cause) {
+    throw new Error(`[vite-plugin-ui5] Failed to load middleware "${name}"`, { cause });
+  }
+
+  const factory = middlewareModule.default ?? middlewareModule;
+  if (typeof factory !== "function") {
+    throw new TypeError(
+      `[vite-plugin-ui5] UI5 middleware "${name}" does not export a factory function`,
+    );
+  }
+  return factory as UI5MiddlewareFactory;
 }

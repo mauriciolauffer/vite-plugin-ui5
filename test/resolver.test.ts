@@ -1,4 +1,6 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, it, expect } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { createUI5Resolver } from "../src/resolver.js";
 
@@ -58,5 +60,72 @@ describe("resolver.ts", () => {
       aliases: { "@ctrl": "controller" },
     });
     expect(resolver.resolveId("@ctrl/Nonexistent")).toBeNull();
+  });
+});
+
+describe("resolver.ts — file system changes and containment", () => {
+  let tmpWebapp: string;
+
+  beforeEach(() => {
+    tmpWebapp = fs.mkdtempSync(path.join(os.tmpdir(), "ui5-resolver-"));
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpWebapp, { recursive: true, force: true });
+  });
+
+  it("resolves a file created after a failed lookup", () => {
+    const resolver = createUI5Resolver({ appNamespace: "test.app", webappDir: tmpWebapp });
+    expect(resolver.resolveId("test/app/util/Later")).toBeNull();
+    fs.mkdirSync(path.join(tmpWebapp, "util"));
+    fs.writeFileSync(path.join(tmpWebapp, "util/Later.js"), "");
+    expect(resolver.resolveId("test/app/util/Later")).toBe(path.join(tmpWebapp, "util/Later.js"));
+  });
+
+  it("stops resolving a file after it is deleted", () => {
+    const file = path.join(tmpWebapp, "Gone.js");
+    fs.writeFileSync(file, "");
+    const resolver = createUI5Resolver({ appNamespace: "test.app", webappDir: tmpWebapp });
+    expect(resolver.resolveId("test/app/Gone")).toBe(file);
+    fs.unlinkSync(file);
+    expect(resolver.resolveId("test/app/Gone")).toBeNull();
+  });
+
+  it("does not resolve namespace imports outside webappDir", () => {
+    fs.writeFileSync(path.join(path.dirname(tmpWebapp), "outside-ns.js"), "");
+    try {
+      const resolver = createUI5Resolver({ appNamespace: "test.app", webappDir: tmpWebapp });
+      expect(resolver.resolveId("test/app/../outside-ns")).toBeNull();
+    } finally {
+      fs.unlinkSync(path.join(path.dirname(tmpWebapp), "outside-ns.js"));
+    }
+  });
+
+  it("does not let an alias sub-path climb out of the alias target", () => {
+    fs.mkdirSync(path.join(tmpWebapp, "shared"));
+    fs.writeFileSync(path.join(tmpWebapp, "secret.js"), "");
+    fs.writeFileSync(path.join(tmpWebapp, "shared/Util.js"), "");
+    const resolver = createUI5Resolver({
+      appNamespace: "test.app",
+      webappDir: tmpWebapp,
+      aliases: { "@shared": "shared" },
+    });
+    expect(resolver.resolveId("@shared/Util")).toBe(path.join(tmpWebapp, "shared/Util.js"));
+    expect(resolver.resolveId("@shared/../secret")).toBeNull();
+  });
+
+  it("allows an alias that points outside webappDir", () => {
+    const sharedDir = fs.mkdtempSync(path.join(os.tmpdir(), "ui5-shared-"));
+    try {
+      fs.writeFileSync(path.join(sharedDir, "Util.ts"), "");
+      const resolver = createUI5Resolver({
+        appNamespace: "test.app",
+        webappDir: tmpWebapp,
+        aliases: { "@ext": sharedDir },
+      });
+      expect(resolver.resolveId("@ext/Util")).toBe(path.join(sharedDir, "Util.ts"));
+    } finally {
+      fs.rmSync(sharedDir, { recursive: true, force: true });
+    }
   });
 });

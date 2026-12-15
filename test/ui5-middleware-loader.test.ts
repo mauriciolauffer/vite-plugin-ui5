@@ -261,7 +261,7 @@ describe("mountUI5CustomMiddleware — loading and lifecycle", () => {
 
   it("fails when the module does not export a factory", async () => {
     await installExtension("no-factory", { source: "export default 42;" });
-    await expect(mount("no-factory")).rejects.toThrow(/Failed to load middleware/);
+    await expect(mount("no-factory")).rejects.toThrow(/does not export a factory function/);
   });
 
   it("fails when the module cannot be evaluated", async () => {

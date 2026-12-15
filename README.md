@@ -27,20 +27,21 @@ export default defineConfig({
 });
 ```
 
-The plugin reads `manifest.json` from the webapp directory to detect the UI5 application namespace automatically. UI5 framework resources (`/resources/*`, `/test-resources/*`) are not proxied by the plugin — configure Vite's `server.proxy` to point them at the CDN of your choice.
+The plugin reads `manifest.json` from the webapp directory to detect the UI5 application namespace automatically. Relative paths in the options are resolved against the current working directory, so run Vite from the project directory. `loadAppConfig(options)` is exported if you need the same settings (namespace, webapp directory) in your own config; `loadUI5Config` is a deprecated alias. UI5 framework resources (`/resources/*`, `/test-resources/*`) are not proxied by the plugin — configure Vite's `server.proxy` to point them at the CDN of your choice.
 
 ### Options
 
 ```ts
 ui5({
-  // Path to webapp directory relative to cwd.
+  // Path to webapp directory, relative to cwd.
   // Default: 'webapp'
   webappPath: "webapp",
 
-  // Custom module path aliases.
+  // Import aliases: specifier prefix -> path relative to the webapp directory.
+  // "@shared/Util" resolves to <webapp>/src/shared/Util.js (or .ts).
   aliases: { "@shared": "./src/shared" },
 
-  // UI5 Tooling configuration file, relative to the Vite config file directory.
+  // UI5 Tooling configuration file, relative to cwd (like webappPath).
   // Its server.customMiddleware entries are mounted in Vite, and its package.json
   // (same directory) is used to find the middleware dependencies.
   // Default: unset. ui5.yaml is not read unless you set this.

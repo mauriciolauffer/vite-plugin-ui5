@@ -5,11 +5,17 @@ import ui5Plugin from "../src/index.js";
 
 const fixtureDir = path.resolve(__dirname, "fixtures/app");
 const webappDir = path.resolve(fixtureDir, "webapp");
+/** Fixture UI5 config without customMiddleware: mounting it is a no-op. */
+const fixtureUI5Config = path.join(fixtureDir, "ui5.yaml");
 
-function findPlugin(opts: Parameters<typeof ui5Plugin>[0], name: string) {
-  const plugin = (ui5Plugin(opts) as Plugin[]).find((p) => p.name === name);
+function findIn(plugins: Plugin[], name: string) {
+  const plugin = plugins.find((p) => p.name === name);
   if (!plugin) throw new Error(`plugin ${name} not found`);
   return plugin;
+}
+
+function findPlugin(opts: Parameters<typeof ui5Plugin>[0], name: string) {
+  return findIn(ui5Plugin(opts) as Plugin[], name);
 }
 
 function mainPlugin(opts: Parameters<typeof ui5Plugin>[0] = {}) {
@@ -54,18 +60,22 @@ describe("plugin — config() hook", () => {
 });
 
 describe("plugin — configResolved() hook", () => {
-  it("does not throw when Vite root matches suggested root", () => {
-    const plugin = mainPlugin({
-      webappPath: webappDir,
-    });
-    expect(() => (plugin as any).configResolved({ root: webappDir })).not.toThrow();
+  it("keeps the app settings when Vite root matches the suggested root", () => {
+    const plugins = ui5Plugin({ webappPath: webappDir }) as Plugin[];
+    (findIn(plugins, "vite-plugin-ui5") as any).configResolved({ root: webappDir });
+    const resolver = findIn(plugins, "vite-plugin-ui5:resolver") as any;
+    expect(resolver.resolveId("test/app/Component")).toBe(path.join(webappDir, "Component.js"));
   });
 
-  it("re-resolves when Vite root differs from suggested root", () => {
-    const plugin = mainPlugin({
-      webappPath: webappDir,
-    });
-    expect(() => (plugin as any).configResolved({ root: path.resolve(fixtureDir) })).not.toThrow();
+  it("re-reads the app settings for a user-set Vite root", () => {
+    const plugins = ui5Plugin({ webappPath: webappDir }) as Plugin[];
+    // fixtureDir has no manifest.json, so the namespace falls back to my.app.
+    (findIn(plugins, "vite-plugin-ui5") as any).configResolved({ root: fixtureDir });
+    const resolver = findIn(plugins, "vite-plugin-ui5:resolver") as any;
+    expect(resolver.resolveId("test/app/Component")).toBeNull();
+    expect(resolver.resolveId("my/app/webapp/Component")).toBe(
+      path.join(webappDir, "Component.js"),
+    );
   });
 });
 
@@ -73,7 +83,7 @@ describe("plugin — configureServer() hook", () => {
   it("registers middleware and watches webappDir", async () => {
     const plugin = mainPlugin({
       webappPath: webappDir,
-      ui5ConfigPath: "ui5.yaml",
+      ui5ConfigPath: fixtureUI5Config,
     });
     const add = vi.fn();
     const use = vi.fn();
@@ -91,7 +101,7 @@ describe("plugin — configureServer() hook", () => {
 
 describe("plugin — configureServer() restart handling", () => {
   async function start() {
-    const plugin = mainPlugin({ webappPath: webappDir, ui5ConfigPath: "ui5.yaml" });
+    const plugin = mainPlugin({ webappPath: webappDir, ui5ConfigPath: fixtureUI5Config });
     const on = vi.fn();
     const restart = vi.fn();
     const info = vi.fn();
@@ -106,7 +116,7 @@ describe("plugin — configureServer() restart handling", () => {
 
   it("restarts the server when ui5.yaml changes", async () => {
     const { handler, restart, info } = await start();
-    handler(path.resolve("ui5.yaml"));
+    handler(fixtureUI5Config);
     expect(restart).toHaveBeenCalledOnce();
     expect(info).toHaveBeenCalledWith(expect.stringContaining("ui5.yaml changed"));
   });
@@ -118,22 +128,26 @@ describe("plugin — configureServer() restart handling", () => {
   });
 });
 
-describe("plugin — configResolved() with a config file", () => {
-  it("resolves ui5.yaml relative to the Vite config directory", async () => {
-    const plugin = mainPlugin({ webappPath: webappDir, ui5ConfigPath: "custom.yaml" });
+describe("plugin — ui5ConfigPath resolution", () => {
+  it("resolves ui5ConfigPath against cwd, ignoring the Vite config file location", async () => {
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(fixtureDir);
+    const plugin = mainPlugin({ webappPath: webappDir, ui5ConfigPath: "ui5.yaml" });
+    cwd.mockRestore();
     (plugin as any).configResolved({
       root: webappDir,
-      configFile: path.join(fixtureDir, "vite.config.ts"),
+      configFile: path.join(fixtureDir, "config/vite.config.ts"),
     });
+    const add = vi.fn();
     const on = vi.fn();
     const restart = vi.fn();
     await (plugin as any).configureServer({
       middlewares: { use: vi.fn() },
-      watcher: { add: vi.fn(), on },
+      watcher: { add, on },
       config: { logger: { info: vi.fn() } },
       restart,
     });
-    on.mock.calls[0][1](path.join(fixtureDir, "custom.yaml"));
+    expect(add).toHaveBeenCalledWith(fixtureUI5Config);
+    on.mock.calls[0][1](fixtureUI5Config);
     expect(restart).toHaveBeenCalledOnce();
   });
 });
@@ -169,7 +183,7 @@ describe("plugin — configureServer() without ui5ConfigPath", () => {
   });
 
   it("does not log the hint when ui5ConfigPath is set", async () => {
-    const { info } = await start("ui5.yaml");
+    const { info } = await start(fixtureUI5Config);
     expect(info).not.toHaveBeenCalled();
   });
 });
