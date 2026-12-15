@@ -12,7 +12,7 @@
 
 **Problem statement.** UI5 and Fiori developers depend on `@ui5/cli` for local development. Its dev server has no Vite-style transforms or native TypeScript and ESM authoring. As a result, UI5 apps cannot use modern frontend tooling during development.
 
-**Proposed solution.** A Vite 8 plugin that serves a UI5 webapp from the Vite dev server. It resolves `sap/*` and app-namespace imports, transpiles ESM and TypeScript sources to UI5 AMD (`sap.ui.define`) at serve time, and mounts UI5 Tooling `server.customMiddleware` (for example the Fiori elements mockserver) from `ui5.yaml`. `@ui5/cli` stays the production build tool.
+**Proposed solution.** A Vite 8 plugin that serves a UI5 webapp from the Vite dev server. It resolves `sap/*` and app-namespace imports, transpiles ESM and TypeScript sources to UI5 AMD (`sap.ui.define`) at serve time, and mounts UI5 Tooling `server.customMiddleware` (for example the Fiori elements mockserver) from `ui5.yaml` when the user opts in with `ui5ConfigPath`. `@ui5/cli` stays the production build tool.
 
 **Success criteria** (dev experience and compatibility; baselines are `TBD` until measured):
 
@@ -58,17 +58,19 @@
 
 **US-4. TypeScript authoring.** As a developer, I want to write UI5 code in TypeScript so that I get type checking and modern class syntax without a separate build step.
 
-- With `isESM: true`, `.ts` files inside `webappDir` are transformed with `@babel/preset-typescript` and `babel-plugin-transform-modules-ui5`. Types are stripped and the result is AMD. Source maps are emitted.
+- With `isESM: true`, `.ts` files inside `webappDir` have their types stripped by Vite's built-in TypeScript transform, then `babel-plugin-transform-modules-ui5` converts the result to AMD. Babel never parses TypeScript, which keeps the per-file transform cheap. Source maps are emitted.
 - Imports of `.ts` files resolve through the app namespace and aliases (the resolver tries `.ts` and `.controller.ts`).
 - Type checking is not done by the plugin. Use `tsc` for that.
 
 **US-5. UI5 Tooling middleware.** As a Fiori elements developer, I want `server.customMiddleware` from `ui5.yaml` to run inside Vite so that I can use the mockserver without `ui5 serve`.
 
+- Opt-in: the plugin reads no UI5 config unless `ui5ConfigPath` is set (unset and `""` both mean off). Like `webappPath`, it is resolved against cwd. Vite's `config` hook runs before the config file location is known, so the webapp root cannot depend on it, and both options use the same base. Apps without UI5 middleware therefore pay no file I/O or YAML parsing, and a `ui5.yaml` meant for `ui5 serve` cannot break Vite startup.
+- When `ui5ConfigPath` is unset, the plugin logs one hint at startup, without touching the file system.
 - Middleware is looked up in the project's `package.json` dependencies (`dependencies`, `devDependencies`, `optionalDependencies`). Packages are found by walking up `node_modules`, so hoisted and ESM-only packages work.
 - Middleware is mounted in `ui5.yaml` order at its `mountPath` (default `/`). `afterMiddleware` and `beforeMiddleware` are ignored.
 - Invalid config produces specific errors: non-array `customMiddleware`, missing name, bad `mountPath`, unresolved or ambiguous middleware, and a middleware path that escapes its package.
 - Middleware handlers that expose `close()` or `dispose()` are cleaned up when the server stops.
-- Editing `ui5.yaml` restarts the dev server.
+- Editing the configured UI5 config file restarts the dev server.
 
 **US-6. Predictable reloads.** As a developer, I want a change in `webappDir` to reload the page so that I always see current code.
 
@@ -99,18 +101,20 @@ vite.config ── ui5(options) ──┬─ vite-plugin-ui5 (enforce: pre)
                               │    config()            sets root = webappDir
                               │    configResolved()    re-resolves config and ui5.yaml path
                               │    configureServer()   static middleware, watcher, custom middleware
-                              │    transform()         XML to ESM; ESM/TS to AMD via Babel
+                              │    transform()         XML to ESM
                               │    load()              virtual sap.ui.require wrappers
                               │    handleHotUpdate()   full reload
                               │    closeBundle()       dispose custom middleware
-                              └─ vite-plugin-ui5:resolver (enforce: pre)
-                                   resolveId()         aliases, app namespace, sap/*
+                              ├─ vite-plugin-ui5:resolver (enforce: pre)
+                              │    resolveId()         aliases, app namespace, sap/*
+                              └─ vite-plugin-ui5:esm (normal order, after Vite's TS transform)
+                                   transform()         ESM to AMD via Babel (lazy-loaded)
 ```
 
 | Module                         | Responsibility                                                                    |
 | ------------------------------ | --------------------------------------------------------------------------------- |
 | `src/config.ts`                | Options and `manifest.json` namespace detection                                   |
-| `src/resolver.ts`              | Import resolution with caching                                                    |
+| `src/resolver.ts`              | Import resolution, contained to `webappDir` and each alias target                 |
 | `src/middleware.ts`            | Static serving for `webappDir`                                                    |
 | `src/ui5-middleware-loader.ts` | Reads `ui5.yaml`, discovers extensions, initializes factories, and mounts routers |
 

@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import path from "node:path";
 import fs from "node:fs";
+import os from "node:os";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createUI5Middleware } from "../src/middleware.js";
 
@@ -50,8 +51,9 @@ function setup(opts: Partial<Parameters<typeof createUI5Middleware>[0]> = {}) {
 describe("middleware.ts — static file serving", () => {
   it("serves .xml with application/xml content-type", async () => {
     const handler = setup();
-    const { req, res } = makeReqRes("/view/Main.view.xml");
+    const { req, res, headers } = makeReqRes("/view/Main.view.xml");
     await handler(req, res, vi.fn());
+    expect(headers["Content-Type"]).toBe("application/xml");
     expect(res.end).toHaveBeenCalled();
   });
 
@@ -136,34 +138,6 @@ describe("middleware.ts — static file serving", () => {
     expect(next).toHaveBeenCalled();
     expect(res.end).not.toHaveBeenCalled();
   });
-
-  it("serves .properties with text/plain content-type", async () => {
-    const propsPath = path.resolve(webappDir, "i18n.properties");
-    fs.writeFileSync(propsPath, "key=value");
-    try {
-      const handler = setup();
-      const { req, res, headers } = makeReqRes("/i18n.properties");
-      await handler(req, res, vi.fn());
-      expect(headers["Content-Type"]).toBe("text/plain; charset=utf-8");
-      expect(res.end).toHaveBeenCalled();
-    } finally {
-      fs.unlinkSync(propsPath);
-    }
-  });
-
-  it("serves .css with text/css content-type in classic mode", async () => {
-    const cssPath = path.resolve(webappDir, "style.css");
-    fs.writeFileSync(cssPath, "body {}");
-    try {
-      const handler = setup({ isESM: false });
-      const { req, res, headers } = makeReqRes("/style.css");
-      await handler(req, res, vi.fn());
-      expect(headers["Content-Type"]).toBe("text/css; charset=utf-8");
-      expect(res.end).toHaveBeenCalled();
-    } finally {
-      fs.unlinkSync(cssPath);
-    }
-  });
 });
 
 describe("middleware.ts — proxy pass-through", () => {
@@ -179,6 +153,68 @@ describe("middleware.ts — proxy pass-through", () => {
   it("calls next() for /test-resources/* requests", async () => {
     const handler = setup();
     const { req, res } = makeReqRes("/test-resources/sap/ui/qunit/QUnitUtils.js");
+    const next = vi.fn();
+    await handler(req, res, next);
+    expect(next).toHaveBeenCalled();
+    expect(res.end).not.toHaveBeenCalled();
+  });
+});
+
+describe("middleware.ts — content types and URL decoding", () => {
+  let tmpWebapp: string;
+
+  beforeEach(() => {
+    tmpWebapp = fs.mkdtempSync(path.join(os.tmpdir(), "ui5-middleware-"));
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpWebapp, { recursive: true, force: true });
+  });
+
+  it.each([
+    ["i18n.properties", "text/plain; charset=utf-8"],
+    ["style.css", "text/css; charset=utf-8"],
+    ["logo.svg", "image/svg+xml"],
+    ["logo.PNG", "image/png"],
+    ["font.woff2", "font/woff2"],
+  ])("serves %s as %s in classic mode", async (file, contentType) => {
+    fs.writeFileSync(path.join(tmpWebapp, file), "x");
+    const handler = setup({ webappDir: tmpWebapp });
+    const { req, res, headers } = makeReqRes(`/${file}`);
+    await handler(req, res, vi.fn());
+    expect(headers["Content-Type"]).toBe(contentType);
+  });
+
+  it("serves unknown file types without a content type", async () => {
+    fs.writeFileSync(path.join(tmpWebapp, "data.bin"), "x");
+    const handler = setup({ webappDir: tmpWebapp });
+    const { req, res, headers } = makeReqRes("/data.bin");
+    await handler(req, res, vi.fn());
+    expect(res.end).toHaveBeenCalled();
+    expect(headers["Content-Type"]).toBeUndefined();
+  });
+
+  it("decodes percent-encoded paths", async () => {
+    fs.mkdirSync(path.join(tmpWebapp, "i18n"));
+    fs.writeFileSync(path.join(tmpWebapp, "i18n/my file ü.properties"), "key=value");
+    const handler = setup({ webappDir: tmpWebapp });
+    const { req, res, chunks } = makeReqRes("/i18n/my%20file%20%C3%BC.properties");
+    await handler(req, res, vi.fn());
+    expect(Buffer.concat(chunks).toString()).toBe("key=value");
+  });
+
+  it("calls next() for invalid percent-encoding", async () => {
+    const handler = setup({ webappDir: tmpWebapp });
+    const { req, res } = makeReqRes("/bad%E0%A4%A.json");
+    const next = vi.fn();
+    await handler(req, res, next);
+    expect(next).toHaveBeenCalled();
+    expect(res.end).not.toHaveBeenCalled();
+  });
+
+  it("calls next() for encoded path traversal", async () => {
+    const handler = setup({ webappDir: tmpWebapp });
+    const { req, res } = makeReqRes("/..%2f..%2fetc%2fpasswd");
     const next = vi.fn();
     await handler(req, res, next);
     expect(next).toHaveBeenCalled();

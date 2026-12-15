@@ -14,6 +14,7 @@ Use `pnpm`.
 | Lint (format check plus oxlint on `src`) | `pnpm lint`                                                     |
 | Format                                   | `pnpm format`                                                   |
 | Build to `dist/`                         | `pnpm build`                                                    |
+| Benchmark `ui5 serve` vs Vite            | `pnpm build && pnpm bench`                                      |
 | Run a playground app                     | `pnpm dev:ui5`, `dev:ui5:esm`, `dev:ui5:ts` or `dev:ui5:plugin` |
 
 CI runs `pnpm test` and `pnpm lint` on Node 22 and 24. Run both before finishing a change.
@@ -22,11 +23,13 @@ Coverage thresholds are 90% for statements, branches, functions and lines (`vite
 
 ## Layout
 
-- `src/index.ts`: plugin factory. It returns two Vite plugins: `vite-plugin-ui5` and `vite-plugin-ui5:resolver`.
-- `src/config.ts`: reads `manifest.json` and `ui5.yaml` options.
+- `src/index.ts`: plugin factory. It returns three Vite plugins: `vite-plugin-ui5`, `vite-plugin-ui5:resolver` and `vite-plugin-ui5:esm` (normal order, so it runs after Vite strips TypeScript).
+- `src/config.ts`: plugin options and `manifest.json` namespace detection.
+- `src/paths.ts`: `isInsideDir`, the shared containment check for webapp paths.
 - `src/resolver.ts`: resolves app-namespace and `sap/*` imports.
 - `src/middleware.ts`: serves static webapp files.
 - `src/ui5-middleware-loader.ts`: mounts UI5 Tooling `server.customMiddleware` entries from `ui5.yaml`. It finds extensions by scanning the dependencies in the project's `package.json`.
+- `benchmark/`: Vitest benchmarks comparing `ui5 serve` and Vite, one group per playground app. Apps and their configs (`ui5-bench.yaml`, `vite.bench.config.ts` where the dev config differs) are defined in `benchmark/apps.ts`; requests are every file in the app's `webapp/` (except `test/` and dot-folders). Run one app with `pnpm bench -t <app>`. It runs the built `dist/`.
 - `test/`: Vitest tests. `test/fixtures/` holds sample apps, including deliberately bad `manifest.json` and YAML files.
 - `playground/*`: example apps in the pnpm workspace. They are excluded from formatting and are not part of the package.
 - `docs/PRD.md`: product requirements (goals, user stories, non-goals, risks). Read it before changing behavior, and update it when requirements change.

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isInsideDir } from "./paths.js";
 
 /** Options for {@link createUI5Resolver}. */
 export interface UI5ResolverOptions {
@@ -20,65 +21,67 @@ export const UI5_ESM_MODULE_PREFIX = "\0vite-plugin-ui5:ui5-esm:";
  *    `webappDir` (e.g. `"my/app/controller/Main"` → `<webappDir>/controller/Main.js`).
  * 3. **SAP framework modules** — `sap/*` imports are wrapped in a virtual ESM
  *    module that loads the AMD module via `sap.ui.require` at runtime.
+ *
+ * File lookups are not cached, so files created or deleted while the dev
+ * server runs resolve correctly on the next import.
  */
 export function createUI5Resolver(options: UI5ResolverOptions) {
   const { appNamespace, webappDir, aliases = {} } = options;
-  const namespacePrefix = appNamespace.replace(/\./g, "/");
-  const cache = new Map<string, string | null>();
+  const namespacePrefix = appNamespace.replace(/\./g, "/") + "/";
 
-  function resolve(source: string): string | null {
-    // 1. Check custom user aliases (e.g., "@app/..." -> "./webapp/...")
+  function resolveAlias(source: string): string | null {
     for (const [aliasKey, aliasPath] of Object.entries(aliases)) {
-      if (source === aliasKey || source.startsWith(aliasKey + "/")) {
-        const subPath = source.slice(aliasKey.length);
-        const resolved = path.resolve(webappDir, aliasPath, "." + subPath);
-        for (const candidate of [resolved, resolved + ".js", resolved + ".ts"]) {
-          try {
-            if (fs.statSync(candidate).isFile()) return candidate;
-          } catch {
-            // not found — try next
-          }
-        }
-      }
+      if (source !== aliasKey && !source.startsWith(aliasKey + "/")) continue;
+      const aliasDir = path.resolve(webappDir, aliasPath);
+      const target = path.resolve(aliasDir, "." + source.slice(aliasKey.length));
+      // The sub-path must not climb out of the alias target (e.g. "@utils/../../x").
+      if (target !== aliasDir && !isInsideDir(aliasDir, target)) continue;
+      const file = findFirstFile([target, target + ".js", target + ".ts"]);
+      if (file) return file;
     }
-
-    // 2. Check app namespace import (e.g. "my/app/controller/Main.controller")
-    if (source.startsWith(namespacePrefix + "/")) {
-      const relativePath = source.slice(namespacePrefix.length + 1);
-      const fileExtensions = ["", ".js", ".ts", ".controller.js", ".controller.ts"];
-
-      for (const ext of fileExtensions) {
-        const candidate = path.resolve(webappDir, relativePath + ext);
-        try {
-          if (fs.statSync(candidate).isFile()) return candidate;
-        } catch {
-          // not found — try next
-        }
-      }
-      // File not found within the app namespace — do not fall through to
-      // the framework resolver; return null so Vite surfaces a clear error.
-      return null;
-    }
-
-    // 3. SAP / OpenUI5 Framework module (e.g. "sap/m/Button" or "sap/ui/core/mvc/Controller")
-    if (source.startsWith("sap/")) {
-      // Load UI5's AMD module through a Vite ESM wrapper. The wrapper first
-      // registers the UI5 resource, then obtains its UI5 export.
-      return `${UI5_ESM_MODULE_PREFIX}${source.replace(/\.js$/, "")}`;
-    }
-
     return null;
   }
 
+  function resolveNamespace(source: string): string | null {
+    const target = path.resolve(webappDir, source.slice(namespacePrefix.length));
+    if (!isInsideDir(webappDir, target)) return null;
+    return findFirstFile(
+      ["", ".js", ".ts", ".controller.js", ".controller.ts"].map((ext) => target + ext),
+    );
+  }
+
   return {
-    name: "vite-plugin-ui5:resolver",
+    resolveId(source: string): string | null {
+      const aliased = resolveAlias(source);
+      if (aliased) return aliased;
 
-    resolveId(source: string) {
-      if (cache.has(source)) return cache.get(source)!;
+      // A miss inside the app namespace does not fall through to the framework
+      // resolver: returning null lets Vite surface a clear error.
+      if (source.startsWith(namespacePrefix)) return resolveNamespace(source);
 
-      const result = resolve(source);
-      cache.set(source, result);
-      return result;
+      if (source.startsWith("sap/")) return resolveFrameworkModule(source);
+
+      return null;
     },
   };
+}
+
+/**
+ * Loads a UI5 framework module (e.g. `sap/m/Button`) through a virtual ESM
+ * wrapper that calls `sap.ui.require` at runtime.
+ */
+function resolveFrameworkModule(source: string): string {
+  return `${UI5_ESM_MODULE_PREFIX}${source.replace(/\.js$/, "")}`;
+}
+
+/** Returns the first candidate that is an existing file, or null. */
+function findFirstFile(candidates: string[]): string | null {
+  for (const candidate of candidates) {
+    try {
+      if (fs.statSync(candidate).isFile()) return candidate;
+    } catch {
+      // not found — try next
+    }
+  }
+  return null;
 }

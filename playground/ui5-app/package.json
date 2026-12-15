@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:dist": "vite --config vite.ui5-dist.config.js",
+    "dev:dist": "vite --config vite.ui5-dist.config.ts",
     "preview": "vite preview",
     "start": "ui5 serve --port 8080",
     "build": "ui5 build -a --clean-dest",

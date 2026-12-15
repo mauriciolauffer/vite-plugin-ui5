@@ -2,6 +2,7 @@ import type { ViteDevServer } from "vite";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { isInsideDir } from "./paths.js";
 
 /** Options for {@link createUI5Middleware}. */
 export interface UI5MiddlewareOptions {
@@ -16,69 +17,71 @@ export interface UI5MiddlewareOptions {
  * those to the UI5 CDN of your choice.
  */
 export function createUI5Middleware(options: UI5MiddlewareOptions) {
-  const { webappDir, isESM } = options;
-  const normalizedWebappDir = path.resolve(webappDir);
-
+  const serveStaticFile = createStaticFileHandler(path.resolve(options.webappDir), options.isESM);
   return (server: ViteDevServer) => {
-    server.middlewares.use((req, res, next) =>
-      serveRequest(normalizedWebappDir, isESM, req, res, next),
-    );
+    server.middlewares.use(serveStaticFile);
   };
 }
 
-async function serveRequest(
-  normalizedWebappDir: string,
-  isESM: boolean,
-  req: IncomingMessage,
-  res: ServerResponse,
-  next: (err?: unknown) => void,
-): Promise<void> {
-  const url = req.url || "";
-  const { pathname } = new URL(url, "http://localhost");
+type Next = (err?: unknown) => void;
 
-  if (pathname.startsWith("/resources/") || pathname.startsWith("/test-resources/")) {
-    return next();
-  }
+/**
+ * Serves files from `webappDir` directly. Everything else goes to `next()`:
+ * framework resources (for the user's proxy), HTML and, with `isESM`, scripts
+ * and styles (for Vite's transform pipeline), and paths outside `webappDir`.
+ */
+function createStaticFileHandler(webappDir: string, isESM: boolean) {
+  return async (req: IncomingMessage, res: ServerResponse, next: Next): Promise<void> => {
+    const pathname = decodePathname(req.url || "");
+    if (pathname === null || isHandledByVite(pathname, isESM)) return next();
 
-  // Let Vite handle .html files so its transform pipeline (HMR injection etc.) runs.
-  if (pathname.endsWith(".html") || pathname === "/") {
-    return next();
-  }
+    const localPath = path.resolve(webappDir, "." + path.normalize(pathname));
+    if (!isInsideDir(webappDir, localPath)) return next();
 
-  const localPath = path.resolve(normalizedWebappDir, "." + path.normalize(pathname));
-  const rel = path.relative(normalizedWebappDir, localPath);
+    const stat = await fs.stat(localPath).catch(() => null);
+    if (!stat?.isFile()) return next();
 
-  // When isESM is true, .js/.css are ESM source — let Vite's transform
-  // pipeline handle them. Otherwise serve as static files (classic AMD).
-  const isViteScript = isESM && (localPath.endsWith(".js") || localPath.endsWith(".css"));
-  const isContained = rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+    const content = await fs.readFile(localPath);
+    const contentType = contentTypes[path.extname(localPath).toLowerCase()];
+    if (contentType) res.setHeader("Content-Type", contentType);
+    res.end(content);
+  };
+}
 
-  if (!isContained || isViteScript) {
-    return next();
-  }
+function isHandledByVite(pathname: string, isESM: boolean): boolean {
+  if (pathname.startsWith("/resources/") || pathname.startsWith("/test-resources/")) return true;
+  // HTML goes through Vite's transform pipeline (HMR client injection etc.).
+  if (pathname === "/" || pathname.endsWith(".html")) return true;
+  // With isESM, .js/.css are ES module sources that Vite transforms.
+  return isESM && (pathname.endsWith(".js") || pathname.endsWith(".css"));
+}
 
-  let stat: Awaited<ReturnType<typeof fs.stat>> | null = null;
+/** Content types for files served from webappDir. Other files are sent without one. */
+const contentTypes: Record<string, string> = {
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".json": "application/json",
+  ".xml": "application/xml",
+  ".css": "text/css; charset=utf-8",
+  ".properties": "text/plain; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
+};
+
+/** Returns the URL's decoded pathname, or null when it contains invalid percent-encoding. */
+function decodePathname(url: string): string | null {
   try {
-    stat = await fs.stat(localPath);
+    return decodeURIComponent(new URL(url, "http://localhost").pathname);
   } catch {
-    return next();
+    return null;
   }
-
-  if (!stat.isFile()) {
-    return next();
-  }
-
-  const content = await fs.readFile(localPath);
-  if (localPath.endsWith(".json")) {
-    res.setHeader("Content-Type", "application/json");
-  } else if (localPath.endsWith(".js")) {
-    res.setHeader("Content-Type", "application/javascript; charset=utf-8");
-  } else if (localPath.endsWith(".xml")) {
-    res.setHeader("Content-Type", "application/xml");
-  } else if (localPath.endsWith(".css")) {
-    res.setHeader("Content-Type", "text/css; charset=utf-8");
-  } else if (localPath.endsWith(".properties")) {
-    res.setHeader("Content-Type", "text/plain; charset=utf-8");
-  }
-  res.end(content);
 }
