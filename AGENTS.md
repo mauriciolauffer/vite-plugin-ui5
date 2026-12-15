@@ -24,7 +24,8 @@ Coverage thresholds are 90% for statements, branches, functions and lines (`vite
 ## Layout
 
 - `src/index.ts`: plugin factory. It returns three Vite plugins: `vite-plugin-ui5`, `vite-plugin-ui5:resolver` and `vite-plugin-ui5:esm` (normal order, so it runs after Vite strips TypeScript).
-- `src/config.ts`: reads `manifest.json` and `ui5.yaml` options.
+- `src/config.ts`: plugin options and `manifest.json` namespace detection.
+- `src/paths.ts`: `isInsideDir`, the shared containment check for webapp paths.
 - `src/resolver.ts`: resolves app-namespace and `sap/*` imports.
 - `src/middleware.ts`: serves static webapp files.
 - `src/ui5-middleware-loader.ts`: mounts UI5 Tooling `server.customMiddleware` entries from `ui5.yaml`. It finds extensions by scanning the dependencies in the project's `package.json`.

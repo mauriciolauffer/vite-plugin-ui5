@@ -3,6 +3,8 @@ import net from "node:net";
 import path from "node:path";
 import type { BenchApp } from "./apps.js";
 
+export type ServerKind = "ui5 serve" | "vite";
+
 export interface Server {
   url: string;
   stop: () => Promise<void>;
@@ -21,26 +23,6 @@ const commands: Record<ServerKind, (app: BenchApp, port: number) => [bin: string
     ],
   };
 
-export type ServerKind = "ui5 serve" | "vite";
-
-function getFreePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = net.createServer();
-    probe.once("error", reject);
-    probe.listen(0, () => {
-      const { port } = probe.address() as net.AddressInfo;
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
-function exited(child: ChildProcess): Promise<void> {
-  return new Promise((resolve) => {
-    if (child.exitCode !== null || child.signalCode !== null) return resolve();
-    child.once("exit", () => resolve());
-  });
-}
-
 /** Spawns the dev server and resolves once `/index.html` answers with 200. */
 export async function startServer(
   app: BenchApp,
@@ -49,46 +31,23 @@ export async function startServer(
 ): Promise<Server> {
   const port = await getFreePort();
   const [bin, args] = commands[kind](app, port);
-  const child = spawn(bin, [...args], {
+  const child = spawn(bin, args, {
     cwd: app.dir,
     detached: true, // own process group so the whole tree can be killed
     stdio: ["ignore", "ignore", "pipe"],
     env: { ...process.env, FORCE_COLOR: "0" },
   });
-  let stderr = "";
-  child.stderr?.on("data", (chunk: Buffer) => (stderr += chunk));
-
-  const stop = async () => {
-    if (child.pid && child.exitCode === null && child.signalCode === null) {
-      try {
-        process.kill(-child.pid, "SIGTERM");
-      } catch {
-        // already gone
-      }
-    }
-    await exited(child);
-  };
-
+  const stderr = captureStderr(child);
+  const stop = () => stopProcessGroup(child);
   const url = `http://localhost:${port}`;
-  const deadline = Date.now() + timeoutMs;
+
   try {
-    while (true) {
-      if (child.exitCode !== null) {
-        throw new Error(`[${app.name}: ${kind}] exited with code ${child.exitCode}:\n${stderr}`);
-      }
-      if (Date.now() > deadline) {
-        throw new Error(`[${app.name}: ${kind}] not ready after ${timeoutMs}ms:\n${stderr}`);
-      }
-      const ready = await fetch(`${url}/index.html`).then(
-        (res) => res.status === 200,
-        () => false,
-      );
-      if (ready) return { url, stop };
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
+    await waitUntilReady(url, child, Date.now() + timeoutMs);
+    return { url, stop };
   } catch (error) {
     await stop();
-    throw error;
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`[${app.name}: ${kind}] ${reason}:\n${stderr()}`);
   }
 }
 
@@ -101,4 +60,58 @@ export async function loadApp(app: BenchApp, url: string): Promise<void> {
       throw new Error(`[${app.name}] GET ${request} returned ${res.status}`);
     }
   }
+}
+
+/** Polls `/index.html` until it answers 200; fails if the process exits or the deadline passes. */
+async function waitUntilReady(url: string, child: ChildProcess, deadline: number): Promise<void> {
+  while (true) {
+    if (child.exitCode !== null) throw new Error(`exited with code ${child.exitCode}`);
+    if (Date.now() > deadline) throw new Error("not ready before the deadline");
+    if (await isServing(`${url}/index.html`)) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+function isServing(url: string): Promise<boolean> {
+  return fetch(url).then(
+    (res) => res.status === 200,
+    () => false,
+  );
+}
+
+/** Collects the child's stderr; the returned function reads what was captured so far. */
+function captureStderr(child: ChildProcess): () => string {
+  let stderr = "";
+  child.stderr?.on("data", (chunk: Buffer) => (stderr += chunk));
+  return () => stderr;
+}
+
+/** Sends SIGTERM to the child's process group and waits for the child to exit. */
+async function stopProcessGroup(child: ChildProcess): Promise<void> {
+  if (child.pid && child.exitCode === null && child.signalCode === null) {
+    try {
+      process.kill(-child.pid, "SIGTERM");
+    } catch {
+      // already gone
+    }
+  }
+  await exited(child);
+}
+
+function exited(child: ChildProcess): Promise<void> {
+  return new Promise((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) return resolve();
+    child.once("exit", () => resolve());
+  });
+}
+
+function getFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once("error", reject);
+    probe.listen(0, () => {
+      const { port } = probe.address() as net.AddressInfo;
+      probe.close(() => resolve(port));
+    });
+  });
 }

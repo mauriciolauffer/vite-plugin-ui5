@@ -2,6 +2,7 @@ import type { ViteDevServer } from "vite";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { isInsideDir } from "./paths.js";
 
 /** Options for {@link createUI5Middleware}. */
 export interface UI5MiddlewareOptions {
@@ -46,14 +47,12 @@ async function serveRequest(
   }
 
   const localPath = path.resolve(normalizedWebappDir, "." + path.normalize(pathname));
-  const rel = path.relative(normalizedWebappDir, localPath);
 
   // When isESM is true, .js/.css are ESM source — let Vite's transform
   // pipeline handle them. Otherwise serve as static files (classic AMD).
   const isViteScript = isESM && (localPath.endsWith(".js") || localPath.endsWith(".css"));
-  const isContained = rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 
-  if (!isContained || isViteScript) {
+  if (!isInsideDir(normalizedWebappDir, localPath) || isViteScript) {
     return next();
   }
 

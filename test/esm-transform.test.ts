@@ -2,15 +2,16 @@ import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createServer } from "vite";
+import { createServer, type Plugin } from "vite";
 import ui5Plugin from "../src/index.js";
 
 const fixtureDir = path.resolve(__dirname, "fixtures/app");
 const webappDir = path.resolve(fixtureDir, "webapp");
 
 function esmPlugin(opts: Parameters<typeof ui5Plugin>[0] = {}) {
-  const plugins = ui5Plugin(opts);
-  return Array.isArray(plugins) ? plugins[2] : plugins;
+  const plugin = (ui5Plugin(opts) as Plugin[]).find((p) => p.name === "vite-plugin-ui5:esm");
+  if (!plugin) throw new Error("plugin vite-plugin-ui5:esm not found");
+  return plugin;
 }
 
 describe("isESM babel transform", () => {

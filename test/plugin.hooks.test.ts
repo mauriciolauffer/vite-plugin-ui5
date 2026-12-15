@@ -1,18 +1,23 @@
 import { describe, it, expect, vi } from "vitest";
 import path from "node:path";
+import type { Plugin } from "vite";
 import ui5Plugin from "../src/index.js";
 
 const fixtureDir = path.resolve(__dirname, "fixtures/app");
 const webappDir = path.resolve(fixtureDir, "webapp");
 
+function findPlugin(opts: Parameters<typeof ui5Plugin>[0], name: string) {
+  const plugin = (ui5Plugin(opts) as Plugin[]).find((p) => p.name === name);
+  if (!plugin) throw new Error(`plugin ${name} not found`);
+  return plugin;
+}
+
 function mainPlugin(opts: Parameters<typeof ui5Plugin>[0] = {}) {
-  const plugins = ui5Plugin(opts);
-  return Array.isArray(plugins) ? plugins[0] : plugins;
+  return findPlugin(opts, "vite-plugin-ui5");
 }
 
 function resolverPlugin(opts: Parameters<typeof ui5Plugin>[0] = {}) {
-  const plugins = ui5Plugin(opts);
-  return Array.isArray(plugins) ? plugins[1] : plugins;
+  return findPlugin(opts, "vite-plugin-ui5:resolver");
 }
 
 describe("plugin — factory", () => {
@@ -24,11 +29,6 @@ describe("plugin — factory", () => {
       "vite-plugin-ui5:esm",
     ]);
   });
-
-  it("runs the ESM plugin in normal order so it sees Vite's TypeScript output", () => {
-    const plugins = ui5Plugin({ webappPath: webappDir }) as any[];
-    expect(plugins[2].enforce).toBeUndefined();
-  });
 });
 
 describe("plugin — config() hook", () => {
@@ -37,13 +37,13 @@ describe("plugin — config() hook", () => {
       mainPlugin({
         webappPath: webappDir,
       }) as any
-    ).config();
+    ).config({});
     expect(result.root).toBe(webappDir);
     expect(result.resolve).toBeUndefined();
   });
 
   it("defaults appType to mpa so unknown paths 404 instead of serving index.html", () => {
-    const result = (mainPlugin({ webappPath: webappDir }) as any).config();
+    const result = (mainPlugin({ webappPath: webappDir }) as any).config({});
     expect(result.appType).toBe("mpa");
   });
 

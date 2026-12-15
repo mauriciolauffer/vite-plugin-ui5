@@ -37,7 +37,7 @@ function webappRequests(dir: string): string[] {
   return ["/index.html", ...requests.filter((request) => request !== "/index.html")];
 }
 
-function app(
+function defineApp(
   name: string,
   useCase: string,
   options: { ui5Config: string; viteConfig: string; extraRequests?: string[] },
@@ -54,15 +54,15 @@ function app(
 }
 
 export const apps: BenchApp[] = [
-  app("ui5-app", "classic AMD JavaScript, static files only", {
+  defineApp("ui5-app", "classic AMD JavaScript, static files only", {
     ui5Config: "ui5.yaml",
     viteConfig: "vite.bench.config.ts",
   }),
-  app("ui5-typescript", "TypeScript converted to AMD", {
+  defineApp("ui5-typescript", "TypeScript converted to AMD", {
     ui5Config: "ui5-bench.yaml",
     viteConfig: "vite.bench.config.ts",
   }),
-  app("ui5-custom-plugins", "Fiori elements with the fe-mockserver UI5 middleware", {
+  defineApp("ui5-custom-plugins", "Fiori elements with the fe-mockserver UI5 middleware", {
     ui5Config: "ui5.yaml",
     viteConfig: "vite.config.ts",
     // OData calls answered by the mockserver middleware, not files in webapp/.

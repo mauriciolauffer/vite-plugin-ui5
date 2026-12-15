@@ -161,7 +161,10 @@ async function discoverMiddlewareExtensions(
   return extensions.flat();
 }
 
-/** A package's ui5.yaml may hold several YAML documents (e.g. a task and a middleware). */
+/**
+ * Returns the server-middleware extensions a package declares in its `ui5.yaml`.
+ * The file may hold several YAML documents (e.g. a task and a middleware).
+ */
 async function findMiddlewareExtensions(
   packageName: string,
   projectRoot: string,
@@ -170,31 +173,38 @@ async function findMiddlewareExtensions(
   // Most dependencies are not UI5 extensions: skip YAML parsing and realpath for them.
   if (!installed?.descriptorSource?.includes("server-middleware")) return [];
 
-  const descriptors = parseAllDocuments(installed.descriptorSource)
+  const middlewareDescriptors = parseAllDocuments(installed.descriptorSource)
     .filter((document) => document.errors.length === 0)
-    .map((document) => document.toJS() as UI5ExtensionDescriptor | null);
-
-  const middleware = descriptors.flatMap((descriptor) => {
-    if (
-      descriptor?.kind !== "extension" ||
-      descriptor.type !== "server-middleware" ||
-      typeof descriptor.metadata?.name !== "string" ||
-      !descriptor.metadata.name ||
-      typeof descriptor.middleware?.path !== "string" ||
-      !descriptor.middleware.path
-    ) {
-      return [];
-    }
-    return [{ name: descriptor.metadata.name, middlewareRelativePath: descriptor.middleware.path }];
-  });
-  if (middleware.length === 0) return [];
+    .map((document) => document.toJS() as UI5ExtensionDescriptor | null)
+    .filter(isServerMiddlewareDescriptor);
+  if (middlewareDescriptors.length === 0) return [];
 
   const packageRoot = await fs.realpath(installed.directory);
-  return middleware.map(({ name, middlewareRelativePath }) => ({
-    name,
+  return middlewareDescriptors.map((descriptor) => ({
+    name: descriptor.metadata.name,
     packageRoot,
-    middlewareRelativePath,
+    middlewareRelativePath: descriptor.middleware.path,
   }));
+}
+
+type ServerMiddlewareDescriptor = UI5ExtensionDescriptor & {
+  metadata: { name: string };
+  middleware: { path: string };
+};
+
+function isServerMiddlewareDescriptor(
+  descriptor: UI5ExtensionDescriptor | null,
+): descriptor is ServerMiddlewareDescriptor {
+  return (
+    descriptor?.kind === "extension" &&
+    descriptor.type === "server-middleware" &&
+    isNonEmptyString(descriptor.metadata?.name) &&
+    isNonEmptyString(descriptor.middleware?.path)
+  );
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value !== "";
 }
 
 /**
