@@ -1,4 +1,4 @@
-import type { PluginOption, Plugin } from "vite";
+import type { PluginOption, Plugin, ViteDevServer } from "vite";
 import { loadUI5Config, type UI5PluginOptions } from "./config.js";
 import { createUI5Resolver, UI5_ESM_MODULE_PREFIX } from "./resolver.js";
 import { createUI5Middleware } from "./middleware.js";
@@ -7,6 +7,18 @@ import path from "node:path";
 import * as babel from "@babel/core";
 
 const noopDispose = async (): Promise<void> => {};
+
+/** Resolves `ui5ConfigPath` against `baseDir`. A falsy value means "do not load a UI5 config". */
+function resolveUI5ConfigPath(option: string | undefined, baseDir: string) {
+  return option ? path.resolve(baseDir, option) : undefined;
+}
+
+/** Tells users that UI5 Tooling middleware is only mounted when `ui5ConfigPath` is set. */
+function hintAboutIgnoredUI5Config(server: ViteDevServer) {
+  server.config.logger.info(
+    '[vite-plugin-ui5] ui5.yaml is not loaded. If required, set ui5ConfigPath: "ui5.yaml" to mount its UI5 Tooling server.customMiddleware.',
+  );
+}
 
 /**
  * Vite plugin for developing and building UI5 applications without `@ui5/cli`.
@@ -19,8 +31,9 @@ const noopDispose = async (): Promise<void> => {};
  *   UI5 framework resources (`/resources/*`, `/test-resources/*`) are not proxied
  *   by this plugin — configure a Vite `server.proxy` in your `vite.config.ts`
  *   to forward those to the UI5 CDN of your choice.
- *   UI5 Tooling `server.customMiddleware` entries are loaded from `ui5.yaml`
- *   when their extensions return Connect-compatible handlers.
+ *   When `ui5ConfigPath` is set, UI5 Tooling `server.customMiddleware` entries
+ *   are loaded from that file when their extensions return Connect-compatible
+ *   handlers. Without it, `ui5.yaml` is not read.
  * - **`vite-plugin-ui5:resolver`** — resolves app-namespace and `sap/*`
  *   imports to their local files or virtual ESM wrappers.
  *
@@ -37,7 +50,7 @@ export function ui5(options: UI5PluginOptions = {}): PluginOption[] {
   // Initial load using cwd — used only to suggest root in config().
   const initial = loadUI5Config(options);
   // Re-resolved in configResolved: relative paths are based on the Vite config file directory.
-  let ui5ConfigPath = path.resolve(options.ui5ConfigPath ?? "ui5.yaml");
+  let ui5ConfigPath = resolveUI5ConfigPath(options.ui5ConfigPath, process.cwd());
   let disposeCustomMiddleware = noopDispose;
 
   // Re-resolved in configResolved once Vite's final root is known.
@@ -64,9 +77,9 @@ export function ui5(options: UI5PluginOptions = {}): PluginOption[] {
     },
 
     configResolved(config) {
-      ui5ConfigPath = path.resolve(
+      ui5ConfigPath = resolveUI5ConfigPath(
+        options.ui5ConfigPath,
         config.configFile ? path.dirname(config.configFile) : process.cwd(),
-        options.ui5ConfigPath ?? "ui5.yaml",
       );
       // If the user set root explicitly it differs from what the plugin suggested.
       // Re-run loadUI5Config with webappPath overridden to the user's root so all
@@ -91,17 +104,22 @@ export function ui5(options: UI5PluginOptions = {}): PluginOption[] {
       // intercepts all files in webappDir before Vite registers them, we add
       // webappDir explicitly so the watcher fires on any change there.
       server.watcher.add(resolved.webappDir);
-      server.watcher.add(ui5ConfigPath);
+      const configPath = ui5ConfigPath;
+      if (!configPath) {
+        hintAboutIgnoredUI5Config(server);
+        return;
+      }
+      server.watcher.add(configPath);
       server.watcher.on("change", (file) => {
-        if (path.resolve(file) === ui5ConfigPath) {
+        if (path.resolve(file) === configPath) {
           server.config.logger.info("[vite-plugin-ui5] ui5.yaml changed, restarting server");
           void server.restart();
         }
       });
       disposeCustomMiddleware = await mountUI5CustomMiddleware({
         server,
-        configPath: ui5ConfigPath,
-        projectRoot: path.dirname(ui5ConfigPath),
+        configPath,
+        projectRoot: path.dirname(configPath),
         sourcePath: resolved.webappDir,
       });
     },

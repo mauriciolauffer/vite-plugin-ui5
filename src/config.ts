@@ -7,7 +7,11 @@ export interface UI5PluginOptions {
    * Path to webapp directory relative to cwd. Defaults to 'webapp'.
    */
   webappPath?: string;
-  /** Path to the UI5 Tooling configuration file. Defaults to `ui5.yaml` in cwd. */
+  /**
+   * Path to the UI5 Tooling configuration file (usually `ui5.yaml`), relative to the
+   * Vite config file directory. Its `server.customMiddleware` entries are mounted in Vite.
+   * When unset or empty, no UI5 configuration file is read.
+   */
   ui5ConfigPath?: string;
   /**
    * Custom path aliases
