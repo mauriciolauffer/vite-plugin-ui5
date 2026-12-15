@@ -23,12 +23,12 @@ Coverage thresholds are 90% for statements, branches, functions and lines (`vite
 
 ## Layout
 
-- `src/index.ts`: plugin factory. It returns two Vite plugins: `vite-plugin-ui5` and `vite-plugin-ui5:resolver`.
+- `src/index.ts`: plugin factory. It returns three Vite plugins: `vite-plugin-ui5`, `vite-plugin-ui5:resolver` and `vite-plugin-ui5:esm` (normal order, so it runs after Vite strips TypeScript).
 - `src/config.ts`: reads `manifest.json` and `ui5.yaml` options.
 - `src/resolver.ts`: resolves app-namespace and `sap/*` imports.
 - `src/middleware.ts`: serves static webapp files.
 - `src/ui5-middleware-loader.ts`: mounts UI5 Tooling `server.customMiddleware` entries from `ui5.yaml`. It finds extensions by scanning the dependencies in the project's `package.json`.
-- `benchmark/`: Vitest benchmarks comparing `ui5 serve` and Vite on `playground/ui5-typescript` (uses its `ui5-bench.yaml` and `vite.bench.config.ts`). It runs the built `dist/`.
+- `benchmark/`: Vitest benchmarks comparing `ui5 serve` and Vite, one group per playground app. Apps and their configs (`ui5-bench.yaml`, `vite.bench.config.ts` where the dev config differs) are defined in `benchmark/apps.ts`; requests are every file in the app's `webapp/` (except `test/` and dot-folders). Run one app with `pnpm bench -t <app>`. It runs the built `dist/`.
 - `test/`: Vitest tests. `test/fixtures/` holds sample apps, including deliberately bad `manifest.json` and YAML files.
 - `playground/*`: example apps in the pnpm workspace. They are excluded from formatting and are not part of the package.
 - `docs/PRD.md`: product requirements (goals, user stories, non-goals, risks). Read it before changing behavior, and update it when requirements change.

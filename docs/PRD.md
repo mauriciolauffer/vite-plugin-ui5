@@ -58,7 +58,7 @@
 
 **US-4. TypeScript authoring.** As a developer, I want to write UI5 code in TypeScript so that I get type checking and modern class syntax without a separate build step.
 
-- With `isESM: true`, `.ts` files inside `webappDir` are transformed with `@babel/preset-typescript` and `babel-plugin-transform-modules-ui5`. Types are stripped and the result is AMD. Source maps are emitted.
+- With `isESM: true`, `.ts` files inside `webappDir` have their types stripped by Vite's built-in TypeScript transform, then `babel-plugin-transform-modules-ui5` converts the result to AMD. Babel never parses TypeScript, which keeps the per-file transform cheap. Source maps are emitted.
 - Imports of `.ts` files resolve through the app namespace and aliases (the resolver tries `.ts` and `.controller.ts`).
 - Type checking is not done by the plugin. Use `tsc` for that.
 
@@ -101,12 +101,14 @@ vite.config ── ui5(options) ──┬─ vite-plugin-ui5 (enforce: pre)
                               │    config()            sets root = webappDir
                               │    configResolved()    re-resolves config and ui5.yaml path
                               │    configureServer()   static middleware, watcher, custom middleware
-                              │    transform()         XML to ESM; ESM/TS to AMD via Babel
+                              │    transform()         XML to ESM
                               │    load()              virtual sap.ui.require wrappers
                               │    handleHotUpdate()   full reload
                               │    closeBundle()       dispose custom middleware
-                              └─ vite-plugin-ui5:resolver (enforce: pre)
-                                   resolveId()         aliases, app namespace, sap/*
+                              ├─ vite-plugin-ui5:resolver (enforce: pre)
+                              │    resolveId()         aliases, app namespace, sap/*
+                              └─ vite-plugin-ui5:esm (normal order, after Vite's TS transform)
+                                   transform()         ESM to AMD via Babel (lazy-loaded)
 ```
 
 | Module                         | Responsibility                                                                    |

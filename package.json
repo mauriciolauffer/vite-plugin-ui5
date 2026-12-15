@@ -51,7 +51,6 @@
   },
   "devDependencies": {
     "@babel/core": "^8.1.7",
-    "@babel/preset-typescript": "^8.1.5",
     "@types/babel__core": "^7.20.5",
     "@types/node": "^26.6.12",
     "@ui5/cli": "^4.1.0",
@@ -70,7 +69,6 @@
   },
   "peerDependencies": {
     "@babel/core": "^8",
-    "@babel/preset-typescript": "^8",
     "vite": "^8"
   },
   "packageManager": "pnpm@12.29.0"

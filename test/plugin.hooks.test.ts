@@ -16,10 +16,18 @@ function resolverPlugin(opts: Parameters<typeof ui5Plugin>[0] = {}) {
 }
 
 describe("plugin — factory", () => {
-  it("returns an array of two plugins", () => {
-    const plugins = ui5Plugin({ webappPath: webappDir });
-    expect(Array.isArray(plugins)).toBe(true);
-    expect(plugins.length).toBe(2);
+  it("returns the main, resolver and ESM plugins", () => {
+    const plugins = ui5Plugin({ webappPath: webappDir }) as any[];
+    expect(plugins.map((p) => p.name)).toEqual([
+      "vite-plugin-ui5",
+      "vite-plugin-ui5:resolver",
+      "vite-plugin-ui5:esm",
+    ]);
+  });
+
+  it("runs the ESM plugin in normal order so it sees Vite's TypeScript output", () => {
+    const plugins = ui5Plugin({ webappPath: webappDir }) as any[];
+    expect(plugins[2].enforce).toBeUndefined();
   });
 });
 
@@ -32,6 +40,16 @@ describe("plugin — config() hook", () => {
     ).config();
     expect(result.root).toBe(webappDir);
     expect(result.resolve).toBeUndefined();
+  });
+
+  it("defaults appType to mpa so unknown paths 404 instead of serving index.html", () => {
+    const result = (mainPlugin({ webappPath: webappDir }) as any).config();
+    expect(result.appType).toBe("mpa");
+  });
+
+  it("keeps a user-provided appType", () => {
+    const result = (mainPlugin({ webappPath: webappDir }) as any).config({ appType: "spa" });
+    expect(result.appType).toBe("spa");
   });
 });
 

@@ -1,21 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import net from "node:net";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-export const appDir = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../playground/ui5-typescript",
-);
-
-/** App files a browser requests when loading the playground app, in order. */
-export const appRequests = [
-  "/index.html",
-  "/manifest.json",
-  "/Component.js",
-  "/controller/App.controller.js",
-  "/view/App.view.xml",
-];
+import type { BenchApp } from "./apps.js";
 
 export interface Server {
   url: string;
@@ -23,16 +9,17 @@ export interface Server {
 }
 
 /** Same binaries as the playground `start` (ui5 serve) and `dev` (vite) scripts. */
-const commands: Record<string, (port: number) => [bin: string, args: string[]]> = {
-  "ui5 serve": (port: number) => [
-    path.join(appDir, "node_modules/.bin/ui5"),
-    ["serve", "--port", String(port), "--config", "ui5-bench.yaml"],
-  ],
-  vite: (port: number) => [
-    path.join(appDir, "node_modules/.bin/vite"),
-    ["--config", "vite.bench.config.ts", "--port", String(port), "--strictPort"],
-  ],
-};
+const commands: Record<ServerKind, (app: BenchApp, port: number) => [bin: string, args: string[]]> =
+  {
+    "ui5 serve": (app, port) => [
+      path.join(app.dir, "node_modules/.bin/ui5"),
+      ["serve", "--port", String(port), "--config", app.ui5Config],
+    ],
+    vite: (app, port) => [
+      path.join(app.dir, "node_modules/.bin/vite"),
+      ["--config", app.viteConfig, "--port", String(port), "--strictPort"],
+    ],
+  };
 
 export type ServerKind = "ui5 serve" | "vite";
 
@@ -55,11 +42,15 @@ function exited(child: ChildProcess): Promise<void> {
 }
 
 /** Spawns the dev server and resolves once `/index.html` answers with 200. */
-export async function startServer(kind: ServerKind, timeoutMs = 60_000): Promise<Server> {
+export async function startServer(
+  app: BenchApp,
+  kind: ServerKind,
+  timeoutMs = 60_000,
+): Promise<Server> {
   const port = await getFreePort();
-  const [bin, args] = commands[kind]!(port);
+  const [bin, args] = commands[kind](app, port);
   const child = spawn(bin, [...args], {
-    cwd: appDir,
+    cwd: app.dir,
     detached: true, // own process group so the whole tree can be killed
     stdio: ["ignore", "ignore", "pipe"],
     env: { ...process.env, FORCE_COLOR: "0" },
@@ -83,10 +74,10 @@ export async function startServer(kind: ServerKind, timeoutMs = 60_000): Promise
   try {
     while (true) {
       if (child.exitCode !== null) {
-        throw new Error(`[${kind}] exited with code ${child.exitCode}:\n${stderr}`);
+        throw new Error(`[${app.name}: ${kind}] exited with code ${child.exitCode}:\n${stderr}`);
       }
       if (Date.now() > deadline) {
-        throw new Error(`[${kind}] not ready after ${timeoutMs}ms:\n${stderr}`);
+        throw new Error(`[${app.name}: ${kind}] not ready after ${timeoutMs}ms:\n${stderr}`);
       }
       const ready = await fetch(`${url}/index.html`).then(
         (res) => res.status === 200,
@@ -102,12 +93,12 @@ export async function startServer(kind: ServerKind, timeoutMs = 60_000): Promise
 }
 
 /** Requests every app file sequentially and fails on any non-200 response. */
-export async function loadApp(url: string): Promise<void> {
-  for (const request of appRequests) {
+export async function loadApp(app: BenchApp, url: string): Promise<void> {
+  for (const request of app.requests) {
     const res = await fetch(url + request);
     await res.arrayBuffer();
     if (res.status !== 200) {
-      throw new Error(`GET ${request} returned ${res.status}`);
+      throw new Error(`[${app.name}] GET ${request} returned ${res.status}`);
     }
   }
 }

@@ -115,6 +115,8 @@ The plugin resolves three categories of imports:
 
 Requests to `/resources/*` and `/test-resources/*` are passed through to Vite's proxy. Configure `server.proxy` in your `vite.config.ts` to forward them to the UI5 CDN of your choice. All other webapp files are served statically, except `.js`/`.ts` files when `isESM: true` which pass through Vite's transform pipeline.
 
+Unknown paths return 404 like `ui5 serve`, not `index.html`, because the plugin sets Vite's `appType` to `"mpa"` unless you set it yourself. UI5 probes backend URLs such as `/sap/bc/lrep/*`, and an HTML response breaks those requests.
+
 ### HMR
 
 Any file change inside `webappDir` triggers a full page reload. UI5's AMD loader does not support partial module re-evaluation, so granular HMR is not possible.

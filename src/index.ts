@@ -1,12 +1,20 @@
 import type { PluginOption, Plugin, ViteDevServer } from "vite";
+import type * as Babel from "@babel/core";
 import { loadUI5Config, type UI5PluginOptions } from "./config.js";
 import { createUI5Resolver, UI5_ESM_MODULE_PREFIX } from "./resolver.js";
 import { createUI5Middleware } from "./middleware.js";
 import { mountUI5CustomMiddleware } from "./ui5-middleware-loader.js";
 import path from "node:path";
-import * as babel from "@babel/core";
 
 const noopDispose = async (): Promise<void> => {};
+
+let babelModule: Promise<typeof Babel> | undefined;
+
+/** Loads `@babel/core` on first use, so servers that never transform ESM don't pay its import cost. */
+function loadBabel(): Promise<typeof Babel> {
+  babelModule ??= import("@babel/core");
+  return babelModule;
+}
 
 /** Resolves `ui5ConfigPath` against `baseDir`. A falsy value means "do not load a UI5 config". */
 function resolveUI5ConfigPath(option: string | undefined, baseDir: string) {
@@ -23,11 +31,10 @@ function hintAboutIgnoredUI5Config(server: ViteDevServer) {
 /**
  * Vite plugin for developing and building UI5 applications without `@ui5/cli`.
  *
- * Registers two Vite plugins:
+ * Registers three Vite plugins:
  * - **`vite-plugin-ui5`** — sets Vite's root to the webapp directory, serves
- *   static webapp files, transforms `.view.xml` / `.fragment.xml` to ESM string
- *   exports, and optionally transpiles app ESM source to AMD via
- *   `babel-plugin-transform-modules-ui5` when `isESM: true`.
+ *   static webapp files and transforms `.view.xml` / `.fragment.xml` to ESM
+ *   string exports.
  *   UI5 framework resources (`/resources/*`, `/test-resources/*`) are not proxied
  *   by this plugin — configure a Vite `server.proxy` in your `vite.config.ts`
  *   to forward those to the UI5 CDN of your choice.
@@ -36,6 +43,9 @@ function hintAboutIgnoredUI5Config(server: ViteDevServer) {
  *   handlers. Without it, `ui5.yaml` is not read.
  * - **`vite-plugin-ui5:resolver`** — resolves app-namespace and `sap/*`
  *   imports to their local files or virtual ESM wrappers.
+ * - **`vite-plugin-ui5:esm`** — when `isESM: true`, transpiles app ESM source
+ *   to AMD via `babel-plugin-transform-modules-ui5`. It runs after Vite's
+ *   built-in TypeScript transform, so Babel never sees type annotations.
  *
  * @example
  * ```ts
@@ -70,9 +80,13 @@ export function ui5(options: UI5PluginOptions = {}): PluginOption[] {
     name: "vite-plugin-ui5",
     enforce: "pre",
 
-    config() {
+    config(userConfig = {}) {
       return {
         root: initial.webappDir,
+        // "mpa" disables Vite's SPA fallback. Unknown paths then return 404,
+        // as with `ui5 serve`, instead of index.html. For example, UI5 flex
+        // requests /sap/bc/lrep/* and cannot parse an HTML response.
+        appType: userConfig.appType ?? "mpa",
       };
     },
 
@@ -130,32 +144,11 @@ export function ui5(options: UI5PluginOptions = {}): PluginOption[] {
       disposeCustomMiddleware = noopDispose;
     },
 
-    async transform(code, id) {
+    transform(code, id) {
       if (id.endsWith(".view.xml") || id.endsWith(".fragment.xml")) {
         const escapedCode = JSON.stringify(code);
         return { code: `export default ${escapedCode};`, map: null };
       }
-
-      // When isESM is true, transpile app files from ESM to AMD using
-      // babel-plugin-transform-modules-ui5 so the UI5 loader can handle them.
-      if (resolved.isESM && (id.endsWith(".js") || id.endsWith(".ts"))) {
-        const rel = path.relative(resolved.webappDir, id);
-        const isInWebappDir = rel && !rel.startsWith("..") && !path.isAbsolute(rel);
-        if (!isInWebappDir) return null;
-
-        const result = await babel.transformAsync(code, {
-          filename: id,
-          plugins: [["babel-plugin-transform-modules-ui5", { noWrapBeforeImport: true }]],
-          presets: id.endsWith(".ts") ? ["@babel/preset-typescript"] : [],
-          sourceMaps: true,
-          configFile: false,
-          babelrc: false,
-        });
-
-        if (result?.code == null) return null;
-        return { code: result.code, map: (result.map as any) ?? null };
-      }
-
       return null;
     },
 
@@ -195,7 +188,35 @@ export default moduleExport;
     },
   };
 
-  return [mainPlugin, resolverPlugin];
+  // No `enforce`: normal-order plugins run after Vite's built-in TypeScript
+  // transform, so `.ts` files arrive here as plain JS and Babel only has to
+  // convert ESM to AMD.
+  const esmPlugin: Plugin = {
+    name: "vite-plugin-ui5:esm",
+
+    async transform(code, id) {
+      // When isESM is true, transpile app files from ESM to AMD using
+      // babel-plugin-transform-modules-ui5 so the UI5 loader can handle them.
+      if (!resolved.isESM || !(id.endsWith(".js") || id.endsWith(".ts"))) return null;
+      const rel = path.relative(resolved.webappDir, id);
+      const isInWebappDir = rel && !rel.startsWith("..") && !path.isAbsolute(rel);
+      if (!isInWebappDir) return null;
+
+      const babel = await loadBabel();
+      const result = await babel.transformAsync(code, {
+        filename: id,
+        plugins: [["babel-plugin-transform-modules-ui5", { noWrapBeforeImport: true }]],
+        sourceMaps: true,
+        configFile: false,
+        babelrc: false,
+      });
+
+      if (result?.code == null) return null;
+      return { code: result.code, map: (result.map as any) ?? null };
+    },
+  };
+
+  return [mainPlugin, resolverPlugin, esmPlugin];
 }
 
 export default ui5;
