@@ -1,0 +1,18 @@
+# Used by the benchmark (`pnpm bench`): same as ui5.yaml without
+# ui5-middleware-livereload, which is not installed in this playground.
+specVersion: "4.0"
+metadata:
+  name: ui5.typescript.helloworld
+type: application
+framework:
+  name: OpenUI5
+  version: "1.148.0"
+  libraries:
+    - name: sap.m
+    - name: sap.ui.core
+    - name: sap.ui.unified
+    - name: themelib_sap_horizon
+server:
+  customMiddleware:
+    - name: ui5-tooling-transpile-middleware
+      afterMiddleware: compression

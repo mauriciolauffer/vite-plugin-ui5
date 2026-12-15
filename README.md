@@ -41,8 +41,9 @@ ui5({
   aliases: { "@shared": "./src/shared" },
 
   // UI5 Tooling configuration file, relative to the Vite config file directory.
-  // Its package.json (same directory) is used to find middleware dependencies.
-  // Default: "ui5.yaml".
+  // Its server.customMiddleware entries are mounted in Vite, and its package.json
+  // (same directory) is used to find the middleware dependencies.
+  // Default: unset. ui5.yaml is not read unless you set this.
   ui5ConfigPath: "ui5.yaml",
 
   // Set to true when the app uses ESM syntax (import/export) or TypeScript.
@@ -120,7 +121,7 @@ Any file change inside `webappDir` triggers a full page reload. UI5's AMD loader
 
 ### UI5 Tooling middleware in Vite
 
-When `ui5()` starts, it reads `server.customMiddleware` from the configured `ui5.yaml`, finds each named server-middleware extension in the application's declared dependencies, calls its factory with the YAML configuration, and mounts the returned router in Vite. The `playground/ui5-custom-plugins/` app uses this path for `sap-fe-mockserver`; its Vite config only needs `ui5()` and the UI5 resource proxies.
+This is opt-in: set `ui5ConfigPath: "ui5.yaml"` in `ui5()`. Without it the plugin never reads `ui5.yaml` (it logs a one-line hint at startup). When `ui5ConfigPath` is set, `ui5()` reads `server.customMiddleware` from that file, finds each named server-middleware extension in the application's declared dependencies, calls its factory with the YAML configuration, and mounts the returned router in Vite. The `playground/ui5-custom-plugins/` app uses this path for `sap-fe-mockserver`; its Vite config only needs `ui5({ ui5ConfigPath: "ui5.yaml" })` and the UI5 resource proxies.
 
 This automatic bridge supports middleware factories that return Connect-compatible handlers and use the project path context provided by the plugin. It does not create UI5 CLI's full project resource graph, so middleware that requires that graph needs a dedicated adapter. UI5 CLI ordering fields such as `afterMiddleware` are ignored: middleware is mounted in `ui5.yaml` order. The configured middleware package runs in the Vite process, so only use trusted dependencies. Vite restarts automatically when `ui5.yaml` changes. Middleware that exposes a `close()` or `dispose()` method on its handler is cleaned up when the server stops.
 

@@ -14,6 +14,7 @@ Use `pnpm`.
 | Lint (format check plus oxlint on `src`) | `pnpm lint`                                                     |
 | Format                                   | `pnpm format`                                                   |
 | Build to `dist/`                         | `pnpm build`                                                    |
+| Benchmark `ui5 serve` vs Vite            | `pnpm build && pnpm bench`                                      |
 | Run a playground app                     | `pnpm dev:ui5`, `dev:ui5:esm`, `dev:ui5:ts` or `dev:ui5:plugin` |
 
 CI runs `pnpm test` and `pnpm lint` on Node 22 and 24. Run both before finishing a change.
@@ -27,6 +28,7 @@ Coverage thresholds are 90% for statements, branches, functions and lines (`vite
 - `src/resolver.ts`: resolves app-namespace and `sap/*` imports.
 - `src/middleware.ts`: serves static webapp files.
 - `src/ui5-middleware-loader.ts`: mounts UI5 Tooling `server.customMiddleware` entries from `ui5.yaml`. It finds extensions by scanning the dependencies in the project's `package.json`.
+- `benchmark/`: Vitest benchmarks comparing `ui5 serve` and Vite on `playground/ui5-typescript` (uses its `ui5-bench.yaml` and `vite.bench.config.ts`). It runs the built `dist/`.
 - `test/`: Vitest tests. `test/fixtures/` holds sample apps, including deliberately bad `manifest.json` and YAML files.
 - `playground/*`: example apps in the pnpm workspace. They are excluded from formatting and are not part of the package.
 - `docs/PRD.md`: product requirements (goals, user stories, non-goals, risks). Read it before changing behavior, and update it when requirements change.

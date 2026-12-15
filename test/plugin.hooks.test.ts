@@ -55,6 +55,7 @@ describe("plugin — configureServer() hook", () => {
   it("registers middleware and watches webappDir", async () => {
     const plugin = mainPlugin({
       webappPath: webappDir,
+      ui5ConfigPath: "ui5.yaml",
     });
     const add = vi.fn();
     const use = vi.fn();
@@ -72,7 +73,7 @@ describe("plugin — configureServer() hook", () => {
 
 describe("plugin — configureServer() restart handling", () => {
   async function start() {
-    const plugin = mainPlugin({ webappPath: webappDir });
+    const plugin = mainPlugin({ webappPath: webappDir, ui5ConfigPath: "ui5.yaml" });
     const on = vi.fn();
     const restart = vi.fn();
     const info = vi.fn();
@@ -116,6 +117,42 @@ describe("plugin — configResolved() with a config file", () => {
     });
     on.mock.calls[0][1](path.join(fixtureDir, "custom.yaml"));
     expect(restart).toHaveBeenCalledOnce();
+  });
+});
+
+describe("plugin — configureServer() without ui5ConfigPath", () => {
+  async function start(ui5ConfigPath: string | undefined) {
+    const plugin = mainPlugin({ webappPath: webappDir, ui5ConfigPath });
+    const add = vi.fn();
+    const on = vi.fn();
+    const info = vi.fn();
+    await (plugin as any).configureServer({
+      middlewares: { use: vi.fn() },
+      watcher: { add, on },
+      config: { logger: { info } },
+    });
+    return { add, on, info };
+  }
+
+  it.each([undefined, ""] as const)(
+    "does not watch or restart on ui5.yaml when ui5ConfigPath is %j",
+    async (value) => {
+      const { add, on } = await start(value);
+      expect(add).toHaveBeenCalledTimes(1);
+      expect(add).toHaveBeenCalledWith(webappDir);
+      expect(on).not.toHaveBeenCalled();
+    },
+  );
+
+  it("logs a hint when ui5ConfigPath is unset", async () => {
+    const { info } = await start(undefined);
+    expect(info).toHaveBeenCalledOnce();
+    expect(info).toHaveBeenCalledWith(expect.stringContaining('ui5ConfigPath: "ui5.yaml"'));
+  });
+
+  it("does not log the hint when ui5ConfigPath is set", async () => {
+    const { info } = await start("ui5.yaml");
+    expect(info).not.toHaveBeenCalled();
   });
 });
 

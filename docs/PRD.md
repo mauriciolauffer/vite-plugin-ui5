@@ -12,7 +12,7 @@
 
 **Problem statement.** UI5 and Fiori developers depend on `@ui5/cli` for local development. Its dev server has no Vite-style transforms or native TypeScript and ESM authoring. As a result, UI5 apps cannot use modern frontend tooling during development.
 
-**Proposed solution.** A Vite 8 plugin that serves a UI5 webapp from the Vite dev server. It resolves `sap/*` and app-namespace imports, transpiles ESM and TypeScript sources to UI5 AMD (`sap.ui.define`) at serve time, and mounts UI5 Tooling `server.customMiddleware` (for example the Fiori elements mockserver) from `ui5.yaml`. `@ui5/cli` stays the production build tool.
+**Proposed solution.** A Vite 8 plugin that serves a UI5 webapp from the Vite dev server. It resolves `sap/*` and app-namespace imports, transpiles ESM and TypeScript sources to UI5 AMD (`sap.ui.define`) at serve time, and mounts UI5 Tooling `server.customMiddleware` (for example the Fiori elements mockserver) from `ui5.yaml` when the user opts in with `ui5ConfigPath`. `@ui5/cli` stays the production build tool.
 
 **Success criteria** (dev experience and compatibility; baselines are `TBD` until measured):
 
@@ -64,11 +64,13 @@
 
 **US-5. UI5 Tooling middleware.** As a Fiori elements developer, I want `server.customMiddleware` from `ui5.yaml` to run inside Vite so that I can use the mockserver without `ui5 serve`.
 
+- Opt-in: the plugin reads no UI5 config unless `ui5ConfigPath` is set (unset and `""` both mean off). Apps without UI5 middleware therefore pay no file I/O or YAML parsing, and a `ui5.yaml` meant for `ui5 serve` cannot break Vite startup.
+- When `ui5ConfigPath` is unset, the plugin logs one hint at startup, without touching the file system.
 - Middleware is looked up in the project's `package.json` dependencies (`dependencies`, `devDependencies`, `optionalDependencies`). Packages are found by walking up `node_modules`, so hoisted and ESM-only packages work.
 - Middleware is mounted in `ui5.yaml` order at its `mountPath` (default `/`). `afterMiddleware` and `beforeMiddleware` are ignored.
 - Invalid config produces specific errors: non-array `customMiddleware`, missing name, bad `mountPath`, unresolved or ambiguous middleware, and a middleware path that escapes its package.
 - Middleware handlers that expose `close()` or `dispose()` are cleaned up when the server stops.
-- Editing `ui5.yaml` restarts the dev server.
+- Editing the configured UI5 config file restarts the dev server.
 
 **US-6. Predictable reloads.** As a developer, I want a change in `webappDir` to reload the page so that I always see current code.
 
