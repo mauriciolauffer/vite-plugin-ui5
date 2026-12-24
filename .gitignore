@@ -147,3 +147,7 @@ vite.config.ts.timestamp-*
 .playwright-mcp/
 
 CHANGELOG.md
+
+# Playwright
+/test-results/
+/playwright-report/
