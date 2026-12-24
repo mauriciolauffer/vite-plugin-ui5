@@ -1,5 +1,3 @@
-# Used by the benchmark (`pnpm bench`): same as ui5.yaml without
-# ui5-middleware-livereload, which is not installed in this playground.
 specVersion: "4.0"
 metadata:
   name: ui5.typescript.helloworld
