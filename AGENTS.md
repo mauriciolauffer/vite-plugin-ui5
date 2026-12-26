@@ -6,16 +6,17 @@
 
 Use `pnpm`.
 
-| Task                                     | Command                                                         |
-| ---------------------------------------- | --------------------------------------------------------------- |
-| Run tests                                | `pnpm test`                                                     |
-| Run tests with coverage                  | `pnpm test:cov`                                                 |
-| Typecheck                                | `pnpm typecheck`                                                |
-| Lint (format check plus oxlint on `src`) | `pnpm lint`                                                     |
-| Format                                   | `pnpm format`                                                   |
-| Build to `dist/`                         | `pnpm build`                                                    |
-| Benchmark `ui5 serve` vs Vite            | `pnpm build && pnpm bench`                                      |
-| Run a playground app                     | `pnpm dev:ui5`, `dev:ui5:esm`, `dev:ui5:ts` or `dev:ui5:plugin` |
+| Task                                     | Command                                                             |
+| ---------------------------------------- | ------------------------------------------------------------------- |
+| Run tests                                | `pnpm test`                                                         |
+| Run tests with coverage                  | `pnpm test:cov`                                                     |
+| Playwright e2e tests for playground apps | `pnpm test:e2e` (first run `pnpm exec playwright install chromium`) |
+| Typecheck                                | `pnpm typecheck`                                                    |
+| Lint (format check plus oxlint on `src`) | `pnpm lint`                                                         |
+| Format                                   | `pnpm format`                                                       |
+| Build to `dist/`                         | `pnpm build`                                                        |
+| Benchmark `ui5 serve` vs Vite            | `pnpm build && pnpm bench`                                          |
+| Run a playground app                     | `pnpm dev:ui5`, `dev:ui5:esm`, `dev:ui5:ts` or `dev:ui5:plugin`     |
 
 CI runs `pnpm test` and `pnpm lint` on Node 22 and 24. Run both before finishing a change.
 
@@ -30,6 +31,7 @@ Coverage thresholds are 90% for statements, branches, functions and lines (`vite
 - `src/middleware.ts`: serves static webapp files.
 - `src/ui5-middleware-loader.ts`: mounts UI5 Tooling `server.customMiddleware` entries from `ui5.yaml`. It finds extensions by scanning the dependencies in the project's `package.json`.
 - `benchmark/`: Vitest benchmarks comparing `ui5 serve` and Vite, one group per playground app. Apps and their configs (`ui5-bench.yaml`, `vite.bench.config.ts` where the dev config differs) are defined in `benchmark/apps.ts`; requests are every file in the app's `webapp/` (except `test/` and dot-folders). Run one app with `pnpm bench -t <app>`. It runs the built `dist/`.
+- `e2e/`: Playwright smoke tests (`*.e2e.ts`). `playwright.config.ts` starts each playground app with `pnpm dev` on its own port; apps, ports and the text each check waits for are defined there as one project per app. The apps proxy UI5 from ui5.sap.com, so these need network access.
 - `test/`: Vitest tests. `test/fixtures/` holds sample apps, including deliberately bad `manifest.json` and YAML files.
 - `playground/*`: example apps in the pnpm workspace. They are excluded from formatting and are not part of the package.
 - `docs/PRD.md`: product requirements (goals, user stories, non-goals, risks). Read it before changing behavior, and update it when requirements change.
